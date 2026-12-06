@@ -34,8 +34,9 @@ struct HotkeyRecorderView: View {
             if mods & (cmdKey | controlKey | optionKey) == 0 {
                 NSSound.beep(); return nil
             }
-            settings.hotkeyKeyCode = Int(event.keyCode)
-            settings.hotkeyModifiers = mods
+            guard settings.setHotkey(keyCode: Int(event.keyCode), modifiers: mods) else {
+                NSSound.beep(); return nil
+            }
             stop()
             return nil
         }

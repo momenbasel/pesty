@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import os
 
 @MainActor
 final class HotKeyCenter {
@@ -7,11 +8,36 @@ final class HotKeyCenter {
 
     var onTrigger: (() -> Void)?
 
-    private var hotKeyRef: EventHotKeyRef?
-    private var handlerRef: EventHandlerRef?
-    private let signature: OSType = 0x50535459
+    struct Combo: Equatable {
+        let keyCode: UInt32
+        let modifiers: UInt32
+    }
 
-    private init() {}
+    typealias RetryAction = @MainActor @Sendable () -> Void
+
+    private var registration: (combo: Combo, ref: EventHotKeyRef)?
+    private var handlerRef: EventHandlerRef?
+    private var reloadGeneration: UInt = 0
+    private var nextHotKeyID: UInt32 = 0
+    private let register: (Combo, UInt32) -> EventHotKeyRef?
+    private let unregister: (EventHotKeyRef) -> Void
+    private let scheduleRetry: (@escaping RetryAction) -> Void
+
+    private convenience init() {
+        self.init(register: Self.registerWithCarbon,
+                  unregister: { _ = UnregisterEventHotKey($0) },
+                  scheduleRetry: { action in
+                      DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: action)
+                  })
+    }
+
+    init(register: @escaping (Combo, UInt32) -> EventHotKeyRef?,
+         unregister: @escaping (EventHotKeyRef) -> Void,
+         scheduleRetry: @escaping (@escaping RetryAction) -> Void) {
+        self.register = register
+        self.unregister = unregister
+        self.scheduleRetry = scheduleRetry
+    }
 
     func start() {
         installHandlerIfNeeded()
@@ -28,52 +54,59 @@ final class HotKeyCenter {
         }, 1, &spec, nil, &handlerRef)
     }
 
-    /// Re-registers the global hotkey.
-    ///
-    /// The old registration has to be released before the new one can take the same
-    /// combination, so a failed `RegisterEventHotKey` leaves the app with no hotkey at
-    /// all. That is unrecoverable without a relaunch, and it is one of the ways the bar
-    /// "stops opening" (issue #64). Another process can hold the combination briefly
-    /// during login or a display change, so retry a few times before giving up, and put
-    /// the old registration back if the new one will not take.
     func reload() {
-        let previous = hotKeyRef
-        unregister()
-
-        let keyCode = UInt32(Settings.shared.hotkeyKeyCode)
-        let modifiers = UInt32(Settings.shared.hotkeyModifiers)
-        guard keyCode != 0 else { return }
-
-        if register(keyCode: keyCode, modifiers: modifiers) { return }
-
-        // Put the old one back so the user is never left without a hotkey, then retry.
-        hotKeyRef = previous
-        retryRegister(keyCode: keyCode, modifiers: modifiers, attemptsLeft: 5)
+        let settings = Settings.shared
+        guard let keyCode = UInt32(exactly: settings.hotkeyKeyCode),
+              let modifiers = UInt32(exactly: settings.hotkeyModifiers) else { return }
+        reload(Combo(keyCode: keyCode, modifiers: modifiers))
     }
 
-    private func register(keyCode: UInt32, modifiers: UInt32) -> Bool {
-        let id = EventHotKeyID(signature: signature, id: 1)
-        var ref: EventHotKeyRef?
-        guard RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr
-        else { return false }
-        hotKeyRef = ref
+    func reload(_ combo: Combo) {
+        reloadGeneration &+= 1
+        // After wake, even the unchanged shortcut may need a fresh registration.
+        if let registration, registration.combo == combo {
+            self.registration = nil
+            unregister(registration.ref)
+        }
+        retryReload(combo, generation: reloadGeneration, retriesLeft: 5)
+    }
+
+    func update(_ combo: Combo) -> Bool {
+        guard replaceRegistration(with: combo) else { return false }
+        reloadGeneration &+= 1
         return true
     }
 
-    private func retryRegister(keyCode: UInt32, modifiers: UInt32, attemptsLeft: Int) {
-        guard attemptsLeft > 0 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self else { return }
-            let stale = self.hotKeyRef
-            self.unregister()
-            if self.register(keyCode: keyCode, modifiers: modifiers) { return }
-            self.hotKeyRef = stale
-            self.retryRegister(keyCode: keyCode, modifiers: modifiers, attemptsLeft: attemptsLeft - 1)
+    private func retryReload(_ combo: Combo, generation: UInt, retriesLeft: Int) {
+        if replaceRegistration(with: combo) { return }
+        guard retriesLeft > 0 else { return }
+        scheduleRetry { [weak self] in
+            guard let self, self.reloadGeneration == generation else { return }
+            self.retryReload(combo, generation: generation, retriesLeft: retriesLeft - 1)
         }
     }
 
-    private func unregister() {
-        if let ref = hotKeyRef { UnregisterEventHotKey(ref); hotKeyRef = nil }
+    private func replaceRegistration(with combo: Combo) -> Bool {
+        if registration?.combo == combo { return true }
+        // Keep a different shortcut live until its replacement is registered.
+        nextHotKeyID &+= 1
+        guard let ref = register(combo, nextHotKeyID) else { return false }
+        let previous = registration
+        registration = (combo, ref)
+        if let previous { unregister(previous.ref) }
+        return true
+    }
+
+    private static func registerWithCarbon(_ combo: Combo, hotKeyID: UInt32) -> EventHotKeyRef? {
+        let id = EventHotKeyID(signature: 0x50535459, id: hotKeyID)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else {
+            Logger(subsystem: "com.greycorelabs.pesty", category: "HotKey")
+                .error("Unable to register global hotkey (key code \(combo.keyCode), modifiers \(combo.modifiers), status \(status))")
+            return nil
+        }
+        return ref
     }
 
     static func describe(keyCode: Int, modifiers: Int) -> String {
