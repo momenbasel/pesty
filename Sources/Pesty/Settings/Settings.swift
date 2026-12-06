@@ -248,14 +248,17 @@ final class Settings {
         }
     }
 
-    var hotkeyKeyCode: Int {
-        didSet { guard isLoaded else { return }
-            d.set(hotkeyKeyCode, forKey: Keys.hotkeyKeyCode); HotKeyCenter.shared.reload() }
-    }
+    private(set) var hotkeyKeyCode: Int
+    private(set) var hotkeyModifiers: Int
 
-    var hotkeyModifiers: Int {
-        didSet { guard isLoaded else { return }
-            d.set(hotkeyModifiers, forKey: Keys.hotkeyModifiers); HotKeyCenter.shared.reload() }
+    func setHotkey(keyCode: Int, modifiers: Int) -> Bool {
+        guard let code = UInt32(exactly: keyCode), let flags = UInt32(exactly: modifiers),
+              HotKeyCenter.shared.update(.init(keyCode: code, modifiers: flags)) else { return false }
+        hotkeyKeyCode = keyCode
+        hotkeyModifiers = modifiers
+        d.set(keyCode, forKey: Keys.hotkeyKeyCode)
+        d.set(modifiers, forKey: Keys.hotkeyModifiers)
+        return true
     }
 
     var quickPasteModifier: Int {
