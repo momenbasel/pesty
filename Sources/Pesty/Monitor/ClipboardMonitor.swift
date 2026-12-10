@@ -45,6 +45,7 @@ final class ClipboardMonitor {
     /// the store's in-memory list instead, so it can be pasted again for a
     /// few minutes and is then forgotten.
     private func rememberConcealed() {
+        guard Settings.shared.rememberHiddenClips else { return }
         guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return }
         var item = ClipItem(type: .text, text: text)
         let front = NSWorkspace.shared.frontmostApplication
