@@ -209,6 +209,7 @@ final class Settings {
         static let playSoundOnCopy = "playSoundOnCopy"
         static let promoteOnPaste = "promoteOnPaste"
         static let ignoreConcealed = "ignoreConcealed"
+        static let rememberHiddenClips = "rememberHiddenClips"
         static let deletePermanently = "deletePermanently"
         static let ignoredSourceAppBundleIDs = "ignoredSourceAppBundleIDs"
         static let barHeight = "barHeight"
@@ -303,6 +304,12 @@ final class Settings {
         didSet { guard isLoaded else { return }; d.set(promoteOnPaste, forKey: Keys.promoteOnPaste) }
     }
 
+    /// Keeps the last few password-manager copies in memory for a few
+    /// minutes, masked, so a copied password is not lost. Never on disk.
+    var rememberHiddenClips: Bool {
+        didSet { guard isLoaded else { return }; d.set(rememberHiddenClips, forKey: Keys.rememberHiddenClips) }
+    }
+
     var ignoreConcealed: Bool {
         didSet { guard isLoaded else { return }; d.set(ignoreConcealed, forKey: Keys.ignoreConcealed) }
     }
@@ -386,6 +393,7 @@ final class Settings {
             Keys.playSoundOnCopy: false,
             Keys.promoteOnPaste: false,
             Keys.ignoreConcealed: true,
+            Keys.rememberHiddenClips: false,
             Keys.deletePermanently: false,
             Keys.ignoredSourceAppBundleIDs: [],
             Keys.barHeight: BarResizeGeometry.defaultHeight,
@@ -413,6 +421,7 @@ final class Settings {
         playSoundOnCopy = d.bool(forKey: Keys.playSoundOnCopy)
         promoteOnPaste = d.bool(forKey: Keys.promoteOnPaste)
         ignoreConcealed = d.bool(forKey: Keys.ignoreConcealed)
+        rememberHiddenClips = d.bool(forKey: Keys.rememberHiddenClips)
         deletePermanently = d.bool(forKey: Keys.deletePermanently)
         ignoredSourceAppBundleIDs = (d.stringArray(forKey: Keys.ignoredSourceAppBundleIDs) ?? [])
             .filter { !$0.isEmpty }

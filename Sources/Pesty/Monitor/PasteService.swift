@@ -30,6 +30,11 @@ enum PasteService {
     private static func markSource(of item: ClipItem, on pasteboard: NSPasteboard) {
         let source = item.sourceBundleID ?? Bundle.main.bundleIdentifier ?? packagedBundleID
         pasteboard.setString(source, forType: sourceType)
+        // A hidden clip goes back out marked concealed, so no clipboard
+        // manager (Pesty included) files the secret into its history.
+        if ClipboardStore.shared.isConcealed(item.id) {
+            pasteboard.setData(Data(), forType: ClipboardMonitor.concealedType)
+        }
     }
 
     @discardableResult
