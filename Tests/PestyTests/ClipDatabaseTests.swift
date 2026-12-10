@@ -87,4 +87,37 @@ final class ClipDatabaseTests: XCTestCase {
         XCTAssertEqual(again.history.map(\.text), ["from json", "older"])
         XCTAssertEqual(again.pinboards.first?.items.map(\.text), ["pinned"])
     }
+
+    func testIndexedSearchMatchesPlainSearch() {
+        let items = [
+            ClipItem(type: .text, text: "Café crème à Zürich", sourceAppName: "Notes"),
+            ClipItem(type: .text, text: "PASSWORD reset link"),
+            ClipItem(type: .file, text: "Q3.pdf", fileURLs: ["file:///tmp/Q3-Report.pdf"]),
+            ClipItem(type: .color, colorHex: "#5B8DEF"),
+            ClipItem(type: .link, text: "https://github.com/momenbasel/pesty", customTitle: "Pesty repo"),
+        ]
+        let index = ClipSearchIndex()
+        for query in ["café", "CAFÉ", "zür", "pass", "word re", "q3-report", "5b8d", "pesty repo",
+                      "notes", "github.com/m", " link ", "nothing"] {
+            let plain = ClipFilter.applying(type: nil, searchText: query, to: items).map(\.id)
+            let indexed = ClipFilter.applying(type: nil, searchText: query, to: items, index: index).map(\.id)
+            XCTAssertEqual(indexed, plain, "query \(query)")
+        }
+    }
+
+    func testSearchRefinesAndWidensCorrectly() {
+        let store = reopen()
+        for word in ["apple", "apricot", "banana", "application"] {
+            store.addCaptured(ClipItem(type: .text, text: word))
+        }
+        store.searchText = "ap"
+        XCTAssertEqual(Set(store.visibleItems.compactMap(\.text)), ["apple", "apricot", "application"])
+        store.searchText = "app"
+        XCTAssertEqual(Set(store.visibleItems.compactMap(\.text)), ["apple", "application"])
+        store.searchText = "a"
+        XCTAssertEqual(store.visibleItems.count, 4)
+        store.searchText = "appl"
+        store.addCaptured(ClipItem(type: .text, text: "applet"))
+        XCTAssertEqual(Set(store.visibleItems.compactMap(\.text)), ["apple", "application", "applet"])
+    }
 }
