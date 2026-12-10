@@ -147,11 +147,31 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
         body()
     }
 
+    /// The screen's area from its bottom edge up to the menu bar, so the bar
+    /// starts at the bottom of the display and covers the Dock wherever the
+    /// Dock sits (a side Dock keeps its width out of nothing: only the bottom
+    /// edge and the menu bar are taken from the screen frame).
+    static func overDockFrame(of screen: NSScreen) -> NSRect {
+        let full = screen.frame
+        let visible = screen.visibleFrame
+        return NSRect(x: full.minX, y: full.minY,
+                      width: full.width, height: visible.maxY - full.minY)
+    }
+
+    /// The Dock draws at kCGDockWindowLevel, above modal panels, so the bar
+    /// needs a level one step higher to stay on top of it.
+    static func overDockLevel(above base: NSWindow.Level) -> NSWindow.Level {
+        let dock = Int(CGWindowLevelForKey(.dockWindow))
+        return NSWindow.Level(rawValue: max(base.rawValue, dock + 1))
+    }
+
     func show() {
         guard let panel = window else { return }
         guard let screen = Self.targetScreen() else { return }
-        panel.level = Settings.shared.hideOnClickOutside ? .modalPanel : .floating
-        let vf = screen.visibleFrame
+        let coverDock = Settings.shared.coverDock
+        let baseLevel: NSWindow.Level = Settings.shared.hideOnClickOutside ? .modalPanel : .floating
+        panel.level = coverDock ? Self.overDockLevel(above: baseLevel) : baseLevel
+        let vf = coverDock ? Self.overDockFrame(of: screen) : screen.visibleFrame
         let onScreen = BarResizeGeometry.panelFrame(
             for: Settings.shared.barHeight,
             in: vf
