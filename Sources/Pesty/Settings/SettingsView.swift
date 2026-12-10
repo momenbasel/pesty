@@ -136,6 +136,7 @@ private struct GeneralSettings: View {
                 Toggle("Play sound on paste", isOn: $settings.playSound)
                 Toggle("Play sound when copying from Pesty", isOn: $settings.playSoundOnCopy)
                 Toggle("Hide Pesty when clicking outside", isOn: $settings.hideOnClickOutside)
+                Toggle("Show the Paste Bar over the Dock", isOn: $settings.coverDock)
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
                 Toggle("Show Pesty in the menu bar", isOn: $settings.showMenuBarIcon)
                 VStack(alignment: .leading) {
