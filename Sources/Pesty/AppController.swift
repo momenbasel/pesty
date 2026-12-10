@@ -705,7 +705,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else { hideBar() }
             return nil
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            pasteSelected(); return nil
+            // Shift-Return pastes as plain text, like Paste.
+            if shift, !cmd, !ctrl, !opt {
+                pasteItems(store.selectedItems, format: .plainText)
+            } else {
+                pasteSelected()
+            }
+            return nil
         case kVK_LeftArrow:
             if cmd { moveBarSection(by: -1) } else { moveBarSelection(by: -1, extending: shift) }
             return nil
