@@ -27,6 +27,20 @@ final class ClipboardStore {
     private(set) var history: [ClipItem] = []
     private(set) var pinboards: [Pinboard] = []
 
+    /// Password-manager copies (concealed or transient pasteboard content),
+    /// newest first. They live in memory only: never in `history`, so never
+    /// in store.json, iCloud, CloudKit or the undo stack, and they are
+    /// forgotten after `concealedLifetime` or when Pesty quits.
+    private(set) var concealedItems: [ClipItem] = []
+    private var concealedExpiries: [UUID: Date] = [:]
+    private var concealedTimer: Timer?
+    static let concealedLimit = 3
+    static let concealedLifetime: TimeInterval = 5 * 60
+
+    /// True while the quick-paste modifier is held with the bar open, so
+    /// cards show their ⌘1-⌘9 numbers the way Paste does.
+    var showsQuickPasteHints = false
+
     private var undoStack = ClipUndoStack()
     /// True while a deletion can still be undone; drives the bar's Undo button.
     private(set) var hasUndoableDeletion = false
@@ -137,7 +151,66 @@ final class ClipboardStore {
     var availableTypes: [ClipType] { ClipFilter.availableTypes(in: sourceItems) }
 
     var visibleItems: [ClipItem] {
-        ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems)
+        let items = ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems)
+        // Hidden clips lead the unfiltered history only: a search must never
+        // match a secret's text, and a type filter is about real clips.
+        guard source == .history, typeFilter == nil, searchText.isEmpty,
+              !concealedItems.isEmpty else { return items }
+        return concealedItems + items
+    }
+
+    func isConcealed(_ id: UUID) -> Bool {
+        concealedExpiries[id] != nil
+    }
+
+    func concealedExpiry(for id: UUID) -> Date? {
+        concealedExpiries[id]
+    }
+
+    func addConcealed(_ item: ClipItem) {
+        if let old = concealedItems.first(where: { $0.sameContent(as: item) }) {
+            forgetConcealed(old.id, reselect: false)
+        }
+        concealedItems.insert(item, at: 0)
+        concealedExpiries[item.id] = Date().addingTimeInterval(Self.concealedLifetime)
+        while concealedItems.count > Self.concealedLimit {
+            let dropped = concealedItems.removeLast()
+            concealedExpiries[dropped.id] = nil
+        }
+        if selectsCaptured(item) {
+            selectedID = item.id
+            selectionAnchorID = item.id
+        }
+        scheduleConcealedSweep()
+    }
+
+    func forgetConcealed(_ id: UUID, reselect: Bool = true) {
+        guard concealedExpiries[id] != nil else { return }
+        concealedItems.removeAll { $0.id == id }
+        concealedExpiries[id] = nil
+        multiSelectedIDs.remove(id)
+        if reselect, selectedID == id { selectFirst() }
+    }
+
+    func forgetAllConcealed() {
+        for id in concealedItems.map(\.id) { forgetConcealed(id) }
+    }
+
+    private func scheduleConcealedSweep() {
+        concealedTimer?.invalidate()
+        guard let next = concealedExpiries.values.min() else { concealedTimer = nil; return }
+        let t = Timer(fire: next.addingTimeInterval(0.1), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = Date()
+                for (id, expiry) in self.concealedExpiries where expiry <= now {
+                    self.forgetConcealed(id)
+                }
+                self.scheduleConcealedSweep()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        concealedTimer = t
     }
 
     var selectedItem: ClipItem? {
@@ -297,6 +370,8 @@ final class ClipboardStore {
         // instead of snapping back to the newest clip every time.
         let deletedIndex = visibleItems.firstIndex(where: { ids.contains($0.id) })
         let selectionDeleted = selectedID.map { ids.contains($0) } ?? false
+        // Hidden clips are dropped outright: they never enter the undo stack.
+        for id in ids where isConcealed(id) { forgetConcealed(id, reselect: false) }
         let placements: [ClipPlacement]
         switch source {
         case .history:
@@ -331,6 +406,7 @@ final class ClipboardStore {
     func clearHistory() {
         let old = history
         history.removeAll()
+        forgetAllConcealed()
         selectedID = nil
         forgetDeletions()
         for item in old { deleteImageFile(item) }
