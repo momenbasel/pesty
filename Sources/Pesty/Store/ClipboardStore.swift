@@ -27,6 +27,8 @@ final class ClipboardStore {
     private(set) var history: [ClipItem] = []
     private(set) var pinboards: [Pinboard] = []
 
+    @ObservationIgnored private var persistence: ClipStorePersistence!
+
     private var undoStack = ClipUndoStack()
     /// True while a deletion can still be undone; drives the bar's Undo button.
     private(set) var hasUndoableDeletion = false
@@ -107,7 +109,10 @@ final class ClipboardStore {
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
         storeURL = base.appendingPathComponent("store.json")
+        let usesICloudDrive = baseDirectory == nil && Settings.shared.iCloudSync
+            && ClipboardStore.iCloudBase != nil
         prepareDirectories()
+        persistence = ClipStorePersistence(base: base, useDatabase: !usesICloudDrive)
         load()
         if baseDirectory == nil && Settings.shared.iCloudSync { startWatching() }
     }
@@ -744,27 +749,40 @@ final class ClipboardStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+        guard let snap = persistence.load(jsonURL: storeURL) else { return }
         history = snap.history
         pinboards = snap.pinboards
         selectFirst()
     }
 
+    /// Waits for queued background writes; tests and quit use it.
+    func flushPendingWrites() { persistence.flush() }
+
     private func scheduleSave() {
         saveWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.saveNow() }
+        let work = DispatchWorkItem { [weak self] in self?.persist(wait: false) }
         saveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
+    /// Writes now and waits for the disk, for quit and mode switches.
     func saveNow() {
-        let snap = Snapshot(history: history, pinboards: pinboards)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
-        ignoreWatchUntil = Date().addingTimeInterval(1.5)
-        try? data.write(to: storeURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
-        NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
+        saveWorkItem?.cancel()
+        persist(wait: true)
+        persistence.checkpoint()
+    }
+
+    /// Queues a write and returns at once; the bytes reach disk on the I/O queue.
+    func saveInBackground() {
+        saveWorkItem?.cancel()
+        persist(wait: false)
+    }
+
+    private func persist(wait: Bool) {
+        if !persistence.usesDatabase { ignoreWatchUntil = Date().addingTimeInterval(1.5) }
+        persistence.save(history: history, pinboards: pinboards, jsonURL: storeURL, wait: wait) {
+            NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
+        }
     }
 
     // MARK: - Remote (CloudKit) apply
@@ -896,15 +914,26 @@ final class ClipboardStore {
         try? fm.createDirectory(at: newImages, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
 
+        // iCloud Drive syncs through store.json; on this Mac alone the store is SQLite.
+        let useDatabase = !(enabled && ClipboardStore.iCloudBase != nil)
         if fm.fileExists(atPath: newStore.path),
            let data = try? Data(contentsOf: newStore),
            let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
             copyImages(from: imagesDir, to: newImages)
             baseDir = target; imagesDir = newImages; storeURL = newStore
+            persistence.switchMode(base: target, useDatabase: useDatabase)
             mergeExternal(snap)
+            if useDatabase {
+                saveNow()
+                // Merged into the database: keep the file as a backup, never merge it twice.
+                let backup = target.appendingPathComponent(ClipStorePersistence.migratedJSONName)
+                try? fm.removeItem(at: backup)
+                try? fm.moveItem(at: newStore, to: backup)
+            }
         } else {
             copyImages(from: imagesDir, to: newImages)
             baseDir = target; imagesDir = newImages; storeURL = newStore
+            persistence.switchMode(base: target, useDatabase: useDatabase)
             saveNow()
         }
         prepareDirectories()
