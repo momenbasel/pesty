@@ -84,6 +84,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if app.bundleIdentifier != Bundle.main.bundleIdentifier {
             lastActiveApp = app
         }
+        TerminalPasteBridge.shared.appActivated(app, monitor: monitor)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
