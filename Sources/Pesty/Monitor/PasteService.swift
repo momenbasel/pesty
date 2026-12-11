@@ -140,7 +140,11 @@ enum PasteService {
                       monitor: ClipboardMonitor,
                       format: PasteFormat = .original) {
         sequenceGeneration &+= 1
-        let change = copy(item, format: format)
+        var change = copy(item, format: format)
+        if TerminalPasteBridge.isTerminal(targetApp),
+           let bridged = TerminalPasteBridge.shared.addFileURL(monitor: monitor) {
+            change = bridged
+        }
         monitor.suppressUntilChangeCount = change
         if Settings.shared.playSound { NSSound(named: "Pop")?.play() }
 
@@ -207,7 +211,11 @@ enum PasteService {
               let step = steps.first else { return }
         let rest = steps.dropFirst()
         let previousChange = NSPasteboard.general.changeCount
-        let change = copy(step)
+        var change = copy(step)
+        if change != previousChange, TerminalPasteBridge.isTerminal(app),
+           let bridged = TerminalPasteBridge.shared.addFileURL(monitor: monitor) {
+            change = bridged
+        }
         monitor.suppressUntilChangeCount = change
         // A step that wrote nothing (its image file is gone) must not send
         // Command-V: the previous clip is still on the pasteboard and would
