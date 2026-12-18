@@ -94,10 +94,7 @@ enum SwiftDataStore {
         let context = try context(url)
         if try context.fetchCount(FetchDescriptor<LibraryState>()) == 0 {
             let base = url.deletingLastPathComponent()
-            let legacy = base.appendingPathComponent("store.sqlite")
-            let snapshot = try fm.fileExists(atPath: legacy.path)
-                ? LegacySQLite.read(legacy) : read(base.appendingPathComponent("store.json"))
-            guard let snapshot else { return nil }
+            guard let snapshot = try read(base.appendingPathComponent("store.json")) else { return nil }
             try write(snapshot, in: context)
             return snapshot
         }
