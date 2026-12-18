@@ -107,7 +107,7 @@ final class ClipboardStore {
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
         let cloud = baseDirectory == nil && base == Self.iCloudBase
-        storeURL = base.appendingPathComponent(cloud ? "store.json" : "store.sqlite")
+        storeURL = base.appendingPathComponent(cloud ? "store.json" : "library.sqlite")
         prepareDirectories()
         load()
         if cloud { startWatching() }
@@ -739,13 +739,13 @@ final class ClipboardStore {
         if let url = imageURL(for: item) { try? FileManager.default.removeItem(at: url) }
     }
 
-    private typealias Snapshot = SQLiteStore.Snapshot
+    private typealias Snapshot = SwiftDataStore.Snapshot
     private var loadFailed = false
 
     private func load() {
         let snap: Snapshot
         do {
-            guard let loaded = try SQLiteStore.read(storeURL) else { return }
+            guard let loaded = try SwiftDataStore.read(storeURL) else { return }
             snap = loaded
         } catch {
             loadFailed = true
@@ -768,7 +768,7 @@ final class ClipboardStore {
         let snap = Snapshot(history: history, pinboards: pinboards)
         guard !loadFailed else { return }
         ignoreWatchUntil = Date().addingTimeInterval(1.5)
-        do { try SQLiteStore.save(snap, to: storeURL) }
+        do { try SwiftDataStore.save(snap, to: storeURL) }
         catch { NSApp?.presentError(error); return }
         NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
     }
@@ -898,13 +898,13 @@ final class ClipboardStore {
         let target = (enabled ? ClipboardStore.iCloudBase : ClipboardStore.localBase) ?? ClipboardStore.localBase
         let newImages = target.appendingPathComponent("images", isDirectory: true)
         let cloud = target == Self.iCloudBase
-        let newStore = target.appendingPathComponent(cloud ? "store.json" : "store.sqlite")
+        let newStore = target.appendingPathComponent(cloud ? "store.json" : "library.sqlite")
         let fm = FileManager.default
         try? fm.createDirectory(at: newImages, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
 
         do {
-            let existing = try SQLiteStore.read(newStore)
+            let existing = try SwiftDataStore.read(newStore)
             copyImages(from: imagesDir, to: newImages)
             baseDir = target; imagesDir = newImages; storeURL = newStore
             loadFailed = false

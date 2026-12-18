@@ -27,7 +27,7 @@ open packaging/Pesty.app
 ## Architecture
 
 - `ClipboardMonitor` polls `NSPasteboard` and turns new contents into `ClipItem`s.
-- `ClipboardStore` is the single `@Observable` source of truth (history + pinboards + selection + search) and uses the system SQLite library for local persistence. The first local load imports an existing `store.json` into `store.sqlite`. The original JSON stays on disk and may contain clips later deleted in the app. Older builds only see that original snapshot. File-based iCloud Drive sync still uses JSON. Images remain separate files.
+- `ClipboardStore` is the single `@Observable` source of truth (history + pinboards + selection + search) and uses SwiftData for local persistence in `library.sqlite`. On first load it imports the earlier `store.sqlite` if present, otherwise `store.json`. Both legacy files remain unchanged and may retain clips later deleted in the app. Older builds see only the original snapshots. File-based iCloud Drive sync still uses JSON. Images remain separate files.
 - `AppController` wires the global hotkey, the menu-bar item, the sliding panel, and the paste flow.
 - `BarWindowController` is a borderless `NSPanel` that slides up from the bottom; it hosts `BarView`.
 - `PasteService` writes a clip back to the pasteboard and synthesizes `⌘V` into the previously-active app.
