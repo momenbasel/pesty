@@ -96,7 +96,7 @@ final class ClipboardStore {
 
     var iCloudAvailable: Bool { ClipboardStore.iCloudBase != nil }
 
-    /// The on-disk store root (history JSON plus saved images), exposed so
+    /// The on-disk store root (history database plus saved images), exposed so
     /// Settings can report how much space history actually uses.
     var dataDirectory: URL { baseDir }
 
@@ -106,10 +106,11 @@ final class ClipboardStore {
             ?? ClipboardStore.localBase
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
-        storeURL = base.appendingPathComponent("store.json")
+        let cloud = baseDirectory == nil && base == Self.iCloudBase
+        storeURL = base.appendingPathComponent(cloud ? "store.json" : "store.sqlite")
         prepareDirectories()
         load()
-        if baseDirectory == nil && Settings.shared.iCloudSync { startWatching() }
+        if cloud { startWatching() }
     }
 
     private func prepareDirectories() {
@@ -738,14 +739,19 @@ final class ClipboardStore {
         if let url = imageURL(for: item) { try? FileManager.default.removeItem(at: url) }
     }
 
-    private struct Snapshot: Codable {
-        var history: [ClipItem]
-        var pinboards: [Pinboard]
-    }
+    private typealias Snapshot = SQLiteStore.Snapshot
+    private var loadFailed = false
 
     private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+        let snap: Snapshot
+        do {
+            guard let loaded = try SQLiteStore.read(storeURL) else { return }
+            snap = loaded
+        } catch {
+            loadFailed = true
+            NSApp?.presentError(error)
+            return
+        }
         history = snap.history
         pinboards = snap.pinboards
         selectFirst()
@@ -760,10 +766,10 @@ final class ClipboardStore {
 
     func saveNow() {
         let snap = Snapshot(history: history, pinboards: pinboards)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
+        guard !loadFailed else { return }
         ignoreWatchUntil = Date().addingTimeInterval(1.5)
-        try? data.write(to: storeURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
+        do { try SQLiteStore.save(snap, to: storeURL) }
+        catch { NSApp?.presentError(error); return }
         NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
     }
 
@@ -891,24 +897,22 @@ final class ClipboardStore {
         stopWatching()
         let target = (enabled ? ClipboardStore.iCloudBase : ClipboardStore.localBase) ?? ClipboardStore.localBase
         let newImages = target.appendingPathComponent("images", isDirectory: true)
-        let newStore = target.appendingPathComponent("store.json")
+        let cloud = target == Self.iCloudBase
+        let newStore = target.appendingPathComponent(cloud ? "store.json" : "store.sqlite")
         let fm = FileManager.default
         try? fm.createDirectory(at: newImages, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
 
-        if fm.fileExists(atPath: newStore.path),
-           let data = try? Data(contentsOf: newStore),
-           let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        do {
+            let existing = try SQLiteStore.read(newStore)
             copyImages(from: imagesDir, to: newImages)
             baseDir = target; imagesDir = newImages; storeURL = newStore
-            mergeExternal(snap)
-        } else {
-            copyImages(from: imagesDir, to: newImages)
-            baseDir = target; imagesDir = newImages; storeURL = newStore
+            loadFailed = false
+            prepareDirectories()
+            if let existing { mergeExternal(existing, save: false) }
             saveNow()
-        }
-        prepareDirectories()
-        if enabled { startWatching() }
+        } catch { NSApp?.presentError(error) }
+        if storeURL.pathExtension == "json" { startWatching() }
     }
 
     private func copyImages(from src: URL, to dst: URL) {
@@ -929,7 +933,7 @@ final class ClipboardStore {
         }
     }
 
-    private func mergeExternal(_ snap: Snapshot) {
+    private func mergeExternal(_ snap: Snapshot, save: Bool = true) {
         let before = history.count
         var combined = (history + snap.history).sorted { $0.createdAt > $1.createdAt }
         var seen = Set<String>()
@@ -954,7 +958,7 @@ final class ClipboardStore {
 
         combined.removeAll()
         selectFirst()
-        if history.count != before || !snap.history.isEmpty { saveNow() }
+        if save && (history.count != before || !snap.history.isEmpty) { saveNow() }
     }
 
     private func startWatching() {
