@@ -104,7 +104,7 @@ final class ClipboardMonitor {
         // and Clean Formatting paste conversions without changing how the
         // clip is classified. RTF already serves those conversions, so HTML
         // is stored only when there is none, and only up to a bound that
-        // keeps store.json, rewritten on every capture, from growing by the
+        // keeps the clipboard library from growing by the
         // size of every web page copied from.
         var html = rtf == nil ? pasteboard.data(forType: .html) : nil
         if let data = html, data.count > Self.htmlCaptureLimit { html = nil }

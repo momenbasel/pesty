@@ -25,7 +25,7 @@ struct ClipDeletion {
 }
 
 /// The deletions still open for Undo. Memory only: deleted content is never
-/// written back to store.json, and nothing here reaches sync. Entries are
+/// written back to the library, and nothing here reaches sync. Entries are
 /// pushed in time order, so the last one is the newest and the first one
 /// expires first.
 struct ClipUndoStack {

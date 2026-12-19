@@ -57,11 +57,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if Settings.shared.launchAtLogin { LaunchAtLogin.set(enabled: true) }
 
-        #if MAS
-        // CKSyncEngine handles the push payloads itself; the app only registers.
-        NSApplication.shared.registerForRemoteNotifications()
-        if Settings.shared.cloudKitSync { CloudSyncService.shared.start() }
-        #endif
+        if CloudSyncService.available && Settings.shared.cloudKitSync {
+            CloudSyncService.shared.start()
+        }
 
         if CommandLine.arguments.contains("--demo") {
             store.seedDemo()
@@ -228,17 +226,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
     }
 
-    func toggleICloudSync() {
-        let enabling = !Settings.shared.iCloudSync
-        if enabling && !ClipboardStore.shared.iCloudAvailable {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "iCloud Drive Unavailable")
-            alert.informativeText = String(localized: "Sign in to iCloud and enable iCloud Drive in System Settings to sync your clipboard across your Macs.")
-            alert.runModal()
-            return
-        }
-        Settings.shared.iCloudSync = enabling
-        ClipboardStore.shared.setICloudSync(enabling)
+    func setCloudSync(_ enabled: Bool) {
+        guard CloudSyncService.available else { return }
+        Settings.shared.cloudKitSync = enabled
+        if enabled { CloudSyncService.shared.enable() } else { CloudSyncService.shared.stop() }
     }
 
     func beginBarResize(at screenPoint: NSPoint) {

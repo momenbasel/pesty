@@ -37,7 +37,7 @@ It is a faithful, native reimplementation of the Paste experience - built in **S
 - **Color-coded cards** - each clip has a header band tinted per source app (consistent per app), with the app icon, type label, when it was copied, a preview, and a footer showing character count and a quick-paste number.
 - **All content types** - plain text, rich text, links, images, files, and colors.
 - **Pinboards** - save clips you reuse into named, color-tagged collections that never expire.
-- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via iCloud Drive.
+- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via CloudKit in builds signed with the Pesty iCloud entitlement. Other builds store clips locally.
 - **Instant search** - start typing to filter your whole history.
 - **Quick type filters** - a row of one-click chips under the bar narrows the strip to text, rich text, links, images, files, or colors, and composes with search and pinboards (Finder-copied image files appear under File). `⌘⇧F` cycles them from the keyboard.
 - **Keyboard-first** - arrow keys to move, `return` to paste, `⌘1`–`⌘9` to quick-paste, `⌫` or `⌘⌫` to delete, `esc` to close.
