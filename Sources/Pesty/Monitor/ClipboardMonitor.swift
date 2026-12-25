@@ -35,6 +35,8 @@ final class ClipboardMonitor {
         lastChangeCount = current
         guard !isPaused else { return }
         if current == suppressUntilChangeCount { return }
+        // After the copy is filed: the bridge may rewrite the clipboard.
+        defer { TerminalPasteBridge.shared.clipboardChanged(monitor: self) }
         guard let item = makeItem() else { return }
         ClipboardStore.shared.addCaptured(item)
     }
