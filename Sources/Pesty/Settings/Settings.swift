@@ -208,6 +208,7 @@ final class Settings {
         static let plainTextModifier = "plainTextModifier"
         static let launchAtLogin = "launchAtLogin"
         static let hideOnClickOutside = "hideOnClickOutside"
+        static let coverDock = "coverDock"
         static let pasteDirectly = "pasteDirectly"
         static let playSound = "playSound"
         static let playSoundOnCopy = "playSoundOnCopy"
@@ -281,6 +282,12 @@ final class Settings {
     var launchAtLogin: Bool {
         didSet { guard isLoaded else { return }
             d.set(launchAtLogin, forKey: Keys.launchAtLogin); LaunchAtLogin.set(enabled: launchAtLogin) }
+    }
+
+    /// Docks the bar to the bottom edge of the screen, over the Dock, the way
+    /// Paste does. Off keeps the bar above the Dock (the visible frame).
+    var coverDock: Bool {
+        didSet { guard isLoaded else { return }; d.set(coverDock, forKey: Keys.coverDock) }
     }
 
     var hideOnClickOutside: Bool {
@@ -383,6 +390,7 @@ final class Settings {
             Keys.plainTextModifier: shiftKey,
             Keys.launchAtLogin: false,
             Keys.hideOnClickOutside: true,
+            Keys.coverDock: false,
             Keys.pasteDirectly: true,
             Keys.playSound: false,
             // Off by default, matching the paste sound: existing users
@@ -412,6 +420,7 @@ final class Settings {
         plainTextModifier = d.integer(forKey: Keys.plainTextModifier)
         launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
         hideOnClickOutside = d.bool(forKey: Keys.hideOnClickOutside)
+        coverDock = d.bool(forKey: Keys.coverDock)
         pasteDirectly = d.bool(forKey: Keys.pasteDirectly)
         playSound = d.bool(forKey: Keys.playSound)
         playSoundOnCopy = d.bool(forKey: Keys.playSoundOnCopy)
