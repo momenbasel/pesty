@@ -239,6 +239,7 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func hide() {
+        AppController.shared.closeQuickPreview()
         guard let panel = window, let content = panel.contentView else { return }
         guard isPresented else { return }
         cancelBarResize()
@@ -267,6 +268,7 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
     /// Used after sleep or a display change, where an in-flight transition can be
     /// left stranded on a screen that no longer exists.
     func forceHide() {
+        AppController.shared.closeQuickPreview()
         resizeSession = nil
         _ = beginTransition()
         phase = .hidden

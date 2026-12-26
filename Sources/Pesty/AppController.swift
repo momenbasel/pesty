@@ -16,6 +16,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var previewWindow: NSWindow?
     private var previewedItemID: UUID?
+    private let quickPreview = QuickPreviewController()
     private var keyMonitor: Any?
     #if !MAS
     private var notedBlockedDirectPaste = false
@@ -536,6 +537,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Space on the strip opens and closes the preview of the selected clip.
+    func toggleQuickPreview() {
+        if quickPreview.isVisible {
+            quickPreview.close()
+        } else if store.selectedItem != nil, let bar = barController?.window {
+            quickPreview.show(above: bar)
+        }
+    }
+
+    /// Called whenever the bar goes away, by any route.
+    func closeQuickPreview() {
+        quickPreview.close()
+    }
+
     func showSharePicker(for item: ClipItem) {
         let items = shareItems(for: item)
         guard !items.isEmpty,
@@ -751,8 +766,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         switch code {
+        case kVK_Space where !cmd && !ctrl && !opt && !shift:
+            if !event.isARepeat { toggleQuickPreview() }
+            return nil
         case kVK_Escape:
-            if !store.multiSelectedIDs.isEmpty {
+            if quickPreview.isVisible {
+                quickPreview.close()
+            } else if !store.multiSelectedIDs.isEmpty {
                 store.clearMultiSelection()
             } else if !store.searchText.isEmpty {
                 store.searchText = ""; store.selectFirst()
