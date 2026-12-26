@@ -48,6 +48,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self, selector: #selector(screenParametersChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
+        #if !MAS
+        if Settings.shared.pasteDirectly && !AXIsProcessTrusted() {
+            NSLog("Pesty: Direct paste unavailable. Accessibility permission is missing.")
+        }
+        #endif
         monitor.start()
 
         HotKeyCenter.shared.onTrigger = { [weak self] in self?.toggleBar() }
@@ -361,7 +366,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The app that will receive a paste after the floating Pesty panel closes.
-    /// `previousApp` is captured before the panel activates, while
+    /// `previousApp` is captured before the panel opens, while
     /// `lastActiveApp` covers menu-bar and reopen paths where it is unavailable.
     private var pasteTarget: NSRunningApplication? {
         [lastActiveApp, previousApp, NSWorkspace.shared.frontmostApplication]
@@ -375,9 +380,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return app.bundleIdentifier == bundleID
     }
 
-    func pasteItem(_ item: ClipItem, format: PasteFormat = .original) {
+    // A nonactivating panel can still own the keyboard while the destination
+    // app is frontmost. Release it before PasteService schedules Command-V.
+    private func dismissForPaste() -> NSRunningApplication? {
         let target = pasteTarget
-        hideBar()
+        stopKeyMonitor()
+        barController?.forceHide()
+        return target
+    }
+
+    func pasteItem(_ item: ClipItem, format: PasteFormat = .original) {
+        let target = dismissForPaste()
         let previousChange = NSPasteboard.general.changeCount
         PasteService.paste(item, into: target, monitor: monitor, format: format)
         if Settings.shared.promoteOnPaste, NSPasteboard.general.changeCount != previousChange {
@@ -395,8 +408,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let steps = ClipComposer.steps(for: items, format: format)
         guard !steps.isEmpty else { return }
-        let target = pasteTarget
-        hideBar()
+        let target = dismissForPaste()
         let previousChange = NSPasteboard.general.changeCount
         PasteService.paste(steps, into: target, monitor: monitor)
         if Settings.shared.promoteOnPaste, NSPasteboard.general.changeCount != previousChange {

@@ -164,16 +164,23 @@ enum PasteService {
         }
     }
 
+    /// Terminals paste an image as a path, so give them a file URL before the
+    /// synthetic Command-V. Returns the change count of the final write.
+    private static func bridgedForTerminal(_ change: Int, target: NSRunningApplication?,
+                                           monitor: ClipboardMonitor) -> Int {
+        guard TerminalPasteBridge.isTerminal(target) else { return change }
+        return TerminalPasteBridge.shared.addFileURL(monitor: monitor) ?? change
+    }
+
     static func paste(_ item: ClipItem,
                       into targetApp: NSRunningApplication?,
                       monitor: ClipboardMonitor,
                       format: PasteFormat = .original) {
         sequenceGeneration &+= 1
-        var change = copy(item, format: format)
-        if TerminalPasteBridge.isTerminal(targetApp),
-           let bridged = TerminalPasteBridge.shared.addFileURL(monitor: monitor) {
-            change = bridged
-        }
+        let before = NSPasteboard.general.changeCount
+        let copied = copy(item, format: format)
+        guard copied != before else { return }
+        let change = bridgedForTerminal(copied, target: targetApp, monitor: monitor)
         monitor.suppressUntilChangeCount = change
         if Settings.shared.playSound { NSSound(named: "Pop")?.play() }
 
@@ -183,7 +190,7 @@ enum PasteService {
         // Mac App Store (sandboxed) build: copy the clip and return focus to the
         // app the user came from so they can paste with ⌘V. No Accessibility
         // APIs and no synthetic keystrokes are used.
-        target.activate()
+        if !target.isActive { target.activate() }
         #else
         // Direct-download build: optionally paste straight into the active app by
         // synthesizing ⌘V. This requires the user's Accessibility grant.
@@ -192,8 +199,12 @@ enum PasteService {
             AppController.shared.noteBlockedDirectPaste()
             return
         }
-        target.activate()
-        waitForFrontmost(target, attempts: 20) { sendCommandV() }
+        if !target.isActive { target.activate() }
+        let generation = sequenceGeneration
+        waitForFrontmost(target, attempts: 20) {
+            guard generation == sequenceGeneration, NSPasteboard.general.changeCount == change else { return }
+            sendCommandV()
+        }
         #endif
     }
 
@@ -214,7 +225,7 @@ enum PasteService {
         #if !MAS
         if Settings.shared.pasteDirectly, AXIsProcessTrusted(),
            let target = targetApp, !target.isTerminated {
-            target.activate()
+            if !target.isActive { target.activate() }
             pasteNext(of: steps[...], into: target, monitor: monitor, generation: sequenceGeneration)
             return
         }
@@ -225,7 +236,7 @@ enum PasteService {
         monitor.suppressUntilChangeCount = copy(steps)
         guard let target = targetApp, !target.isTerminated else { return }
         #if MAS
-        target.activate()
+        if !target.isActive { target.activate() }
         #else
         if Settings.shared.pasteDirectly { AppController.shared.noteBlockedDirectPaste() }
         #endif
@@ -240,11 +251,9 @@ enum PasteService {
               let step = steps.first else { return }
         let rest = steps.dropFirst()
         let previousChange = NSPasteboard.general.changeCount
-        var change = copy(step)
-        if change != previousChange, TerminalPasteBridge.isTerminal(app),
-           let bridged = TerminalPasteBridge.shared.addFileURL(monitor: monitor) {
-            change = bridged
-        }
+        let copied = copy(step)
+        let change = copied == previousChange
+            ? copied : bridgedForTerminal(copied, target: app, monitor: monitor)
         monitor.suppressUntilChangeCount = change
         // A step that wrote nothing (its image file is gone) must not send
         // Command-V: the previous clip is still on the pasteboard and would
@@ -257,7 +266,7 @@ enum PasteService {
         // moved to another app, the rest of the selection stays unpasted
         // instead of landing there.
         waitForFrontmost(app, attempts: 20) {
-            guard generation == sequenceGeneration else { return }
+            guard generation == sequenceGeneration, NSPasteboard.general.changeCount == change else { return }
             sendCommandV()
             guard !rest.isEmpty else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + sequenceInterval) {
@@ -271,7 +280,12 @@ enum PasteService {
                                          then paste: @escaping @MainActor () -> Void) {
         guard attempts > 0, !app.isTerminated else { return }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { paste() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                guard !app.isTerminated,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                      !(NSApp.keyWindow is BarPanel) else { return }
+                paste()
+            }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
