@@ -618,15 +618,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if pendingUndo {
             alert.informativeText += " " + String(localized: "You will also lose Undo for all recent deletions.")
         }
-        #if MAS
-        if Settings.shared.cloudKitSync {
+        if CloudSyncService.available && Settings.shared.cloudKitSync {
             alert.informativeText += " " + String(localized: "This also removes synced items from your other devices.")
         }
-        #else
-        if Settings.shared.iCloudSync {
-            alert.informativeText += " " + String(localized: "This changes the shared iCloud Drive library. Other Macs may sync copies back.")
-        }
-        #endif
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         let remove = alert.addButton(withTitle: action)
         remove.hasDestructiveAction = true
