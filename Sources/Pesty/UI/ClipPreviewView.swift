@@ -83,6 +83,17 @@ struct ClipPreviewView: View {
             }
         case .text, .richText, .link:
             if let text = item.text, !text.isEmpty {
+                if let image = store.linkPreviews.image(for: item) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                if let title = store.linkPreviews.preview(for: item)?.title {
+                    Text(title).font(.title3.weight(.semibold)).textSelection(.enabled)
+                }
                 Text(text)
                     .font(.system(size: 14))
                     .textSelection(.enabled)

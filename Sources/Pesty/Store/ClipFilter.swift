@@ -10,15 +10,18 @@ enum ClipFilter {
     /// Applies the active type filter and search query, in that order.
     ///
     /// The query keeps its existing semantics: trimmed, lowercased, and matched
-    /// as a substring of `ClipItem.searchableText`.
-    static func applying(type: ClipType?, searchText: String, to items: [ClipItem]) -> [ClipItem] {
+    /// as a substring of `ClipItem.searchableText`. `extraText` adds what is
+    /// known about a clip beyond its own fields, already lowercased: the text
+    /// in an image, the title of a linked page.
+    static func applying(type: ClipType?, searchText: String, to items: [ClipItem],
+                         extraText: (ClipItem) -> String? = { _ in nil }) -> [ClipItem] {
         var result = items
         if let type {
             result = result.filter { $0.type == type }
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return result }
-        return result.filter { $0.searchableText.contains(query) }
+        return result.filter { $0.searchableText.contains(query) || extraText($0)?.contains(query) == true }
     }
 
     /// Number of clips per content type in one collection. Drives the filter

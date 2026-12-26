@@ -55,6 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         monitor.start()
+        store.updateDerivedContent()
 
         HotKeyCenter.shared.onTrigger = { [weak self] in self?.toggleBar() }
         HotKeyCenter.shared.start()
@@ -94,6 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         store.forgetDeletions()
         store.saveNow()
+        store.imageText.flush()
     }
 
     func windowWillClose(_ notification: Notification) {

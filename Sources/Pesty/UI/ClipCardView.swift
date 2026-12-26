@@ -52,6 +52,9 @@ struct ClipCardView: View {
         .onDrag { BarDrag.shared.begin(item, in: store) }
         .contextMenu { menu }
         .task(id: item.id) { await loadPreview() }
+        .task(id: "\(item.id)\(settings.showLinkPreviews)") {
+            if item.type == .link { await store.linkPreviews.load(item) } else { store.readText(in: item) }
+        }
     }
 
     private var header: some View {
@@ -101,8 +104,8 @@ struct ClipCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, showsImage ? 0 : 13)
-                .padding(.top, showsImage ? 0 : 11)
+                .padding(.horizontal, runsEdgeToEdge ? 0 : 13)
+                .padding(.top, runsEdgeToEdge ? 0 : 11)
             footer
                 .padding(.horizontal, 13)
                 .padding(.bottom, 10)
@@ -116,6 +119,12 @@ struct ClipCardView: View {
     private var showsImage: Bool {
         ClipPreviewProvider.showsImage(item) && !previewFailed
     }
+
+    private var linkImage: NSImage? {
+        item.type == .link ? store.linkPreviews.image(for: item) : nil
+    }
+
+    private var runsEdgeToEdge: Bool { showsImage || linkImage != nil }
 
     @ViewBuilder
     private var content: some View {
@@ -138,13 +147,21 @@ struct ClipCardView: View {
                 fileContent
             }
         case .link:
-            VStack(spacing: 10) {
-                Spacer(minLength: 0)
-                Image(systemName: "safari").font(.system(size: 34, weight: .light))
-                    .foregroundStyle(Theme.cardTextTertiary)
-                Spacer(minLength: 0)
+            if let linkImage {
+                // Decides nothing about the layout: the picture fills the space
+                // the card has instead of asking for its own size.
+                Color.clear
+                    .overlay { Image(nsImage: linkImage).resizable().scaledToFill() }
+                    .clipped()
+            } else {
+                VStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    Image(systemName: "safari").font(.system(size: 34, weight: .light))
+                        .foregroundStyle(Theme.cardTextTertiary)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         default:
             Text(item.text ?? "")
                 .font(.system(size: 12.5))
@@ -219,7 +236,7 @@ struct ClipCardView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 3) {
             if item.type == .link {
-                Text(item.contentTitle)
+                Text(store.linkPreviews.preview(for: item)?.title ?? item.contentTitle)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.cardTextPrimary).lineLimit(1)
             }

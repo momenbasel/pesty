@@ -39,6 +39,7 @@ final class ClipboardMonitor {
         defer { TerminalPasteBridge.shared.clipboardChanged(monitor: self) }
         guard let item = makeItem() else { return }
         ClipboardStore.shared.addCaptured(item)
+        ClipboardStore.shared.readText(in: item)
     }
 
     private func makeItem() -> ClipItem? {

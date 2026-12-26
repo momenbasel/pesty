@@ -42,6 +42,17 @@ private struct PrivacySettings: View {
                     Label("Add App…", systemImage: "plus")
                 }
             }
+
+            Section("Images and Links") {
+                Toggle("Search text in images", isOn: $settings.searchImageText)
+                Text("Text is recognized on this Mac and never leaves it. Turning this off deletes the recognized text.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Show link previews", isOn: $settings.showLinkPreviews)
+                Text("Loads the title and picture of copied links from the internet when their card is on screen, so those websites can see your request. Links that look private, such as sign-in links and local addresses, are never opened. Turning this off deletes the previews.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

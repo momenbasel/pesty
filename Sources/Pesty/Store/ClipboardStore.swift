@@ -76,6 +76,8 @@ final class ClipboardStore {
     }
 
     @ObservationIgnored private(set) var database: SwiftDataStore?
+    let imageText: ImageTextIndex
+    let linkPreviews: LinkPreviewStore
     private let imagesDir: URL
     private let baseDir: URL
     private var saveWorkItem: DispatchWorkItem?
@@ -97,29 +99,77 @@ final class ClipboardStore {
         let base = baseDirectory ?? Self.localBase
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
-        prepareDirectories()
+        var library: SwiftDataStore?
+        var failure: Error?
         let importDrive = baseDirectory == nil && !Self.isSandboxed
             && UserDefaults.standard.bool(forKey: "iCloudSync")
         let drive = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Pesty")
+        Self.prepareDirectories(base: base, images: imagesDir)
         do {
-            let library = try SwiftDataStore(url: base.appendingPathComponent("library.sqlite"),
-                                             previousDrive: importDrive ? drive : nil)
+            library = try SwiftDataStore(url: base.appendingPathComponent("library.sqlite"),
+                                         previousDrive: importDrive ? drive : nil)
+        } catch { failure = error }
+
+        func load<T: Codable>(_ type: T.Type, _ key: String) -> T? {
+            (try? library?.syncValue(type, key: key)) ?? nil
+        }
+        func save<T: Codable>(_ value: T, _ key: String) {
+            try? library?.setMetadata(PropertyListEncoder().encode(value), for: key)
+        }
+        imageText = ImageTextIndex(texts: load([String: String].self, ImageTextIndex.metadataKey) ?? [:],
+                                   persist: { save($0, ImageTextIndex.metadataKey) })
+        linkPreviews = LinkPreviewStore(directory: base.appendingPathComponent("link-previews", isDirectory: true),
+                                        previews: load([String: LinkPreview].self, LinkPreviewStore.metadataKey) ?? [:],
+                                        persist: { save($0, LinkPreviewStore.metadataKey) })
+
+        if let library {
             database = library
             history = library.snapshot.history
             pinboards = library.snapshot.pinboards
             selectFirst()
             if importDrive { UserDefaults.standard.removeObject(forKey: "iCloudSync") }
-        } catch {
-            NSApp?.presentError(error)
+        } else if let failure {
+            NSApp?.presentError(failure)
         }
     }
 
-    private func prepareDirectories() {
+    private static func prepareDirectories(base: URL, images: URL) {
         let fm = FileManager.default
-        try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true,
+        try? fm.createDirectory(at: images, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
-        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: baseDir.path)
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base.path)
+    }
+
+    // MARK: - Derived content
+
+    /// Applies the settings for image text and link previews. Only the running
+    /// app calls this, so a store opened by a test does no background work.
+    func updateDerivedContent() {
+        if Settings.shared.searchImageText { imageText.start() } else { imageText.stopAndClear() }
+        if Settings.shared.showLinkPreviews { linkPreviews.enable() } else { linkPreviews.disableAndClear() }
+        refreshDerivedContent()
+    }
+
+    /// Reads images that have not been read yet and forgets what belongs to
+    /// deleted clips. Only pictures in Pesty's own folder are queued here; a
+    /// copied image file is read when it is copied or its card is shown, so
+    /// starting Pesty never makes macOS ask for access to a folder.
+    private func refreshDerivedContent() {
+        // Clips waiting for Undo are left out: nothing about a deleted clip
+        // stays on disk, and one that comes back is simply read again.
+        let clips = history + pinboards.flatMap(\.items)
+        imageText.retain(Set(clips.compactMap(ImageTextIndex.key(for:))))
+        linkPreviews.retain(Set(clips.compactMap(LinkPreviewStore.key(for:))))
+        for item in clips where item.type == .image { readText(in: item) }
+    }
+
+    func readText(in item: ClipItem) {
+        imageText.enqueue(item, url: item.type == .image ? imageURL(for: item) : ClipPreviewProvider.imageFileURL(for: item))
+    }
+
+    private func derivedSearchText(for item: ClipItem) -> String? {
+        item.type == .link ? linkPreviews.preview(for: item)?.title?.lowercased() : imageText.searchText(for: item)
     }
 
     /// The clips of the collection currently on screen, before any narrowing.
@@ -140,7 +190,8 @@ final class ClipboardStore {
     var availableTypes: [ClipType] { ClipFilter.availableTypes(in: sourceItems) }
 
     var visibleItems: [ClipItem] {
-        ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems)
+        ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems,
+                            extraText: derivedSearchText(for:))
     }
 
     var selectedItem: ClipItem? {
@@ -813,6 +864,7 @@ final class ClipboardStore {
         guard let database else { return }
         do { try database.save(.init(history: history, pinboards: pinboards)) }
         catch { NSApp?.presentError(error); return }
+        refreshDerivedContent()
         NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
     }
 

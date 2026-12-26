@@ -49,20 +49,12 @@
             <string>com.greycorelabs.pesty.clip</string>
             <key>UTTypeDescription</key>
             <string>Pesty Clip</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.data</string>
-            </array>
         </dict>
         <dict>
             <key>UTTypeIdentifier</key>
             <string>com.greycorelabs.pesty.pinboard</string>
             <key>UTTypeDescription</key>
             <string>Pesty Pinboard</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.data</string>
-            </array>
         </dict>
     </array>
 </dict>

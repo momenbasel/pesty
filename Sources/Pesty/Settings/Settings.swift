@@ -215,6 +215,8 @@ final class Settings {
         static let promoteOnPaste = "promoteOnPaste"
         static let ignoreConcealed = "ignoreConcealed"
         static let deletePermanently = "deletePermanently"
+        static let searchImageText = "searchImageText"
+        static let showLinkPreviews = "showLinkPreviews"
         static let ignoredSourceAppBundleIDs = "ignoredSourceAppBundleIDs"
         static let barHeight = "barHeight"
         static let showBarResizeHandle = "showBarResizeHandle"
@@ -326,6 +328,25 @@ final class Settings {
         didSet { guard isLoaded else { return }; d.set(deletePermanently, forKey: Keys.deletePermanently) }
     }
 
+    /// Reads the text in image clips, on this Mac, so search finds it.
+    var searchImageText: Bool {
+        didSet {
+            guard isLoaded else { return }
+            d.set(searchImageText, forKey: Keys.searchImageText)
+            ClipboardStore.shared.updateDerivedContent()
+        }
+    }
+
+    /// Fetches titles and pictures for copied links. Off by default: it is the
+    /// only thing that makes Pesty contact other servers.
+    var showLinkPreviews: Bool {
+        didSet {
+            guard isLoaded else { return }
+            d.set(showLinkPreviews, forKey: Keys.showLinkPreviews)
+            ClipboardStore.shared.updateDerivedContent()
+        }
+    }
+
     /// Applications whose copied content should never be recorded in history.
     /// Store bundle identifiers rather than paths so the choice continues to work
     /// when an app is updated or moved.
@@ -397,6 +418,8 @@ final class Settings {
             Keys.promoteOnPaste: false,
             Keys.ignoreConcealed: true,
             Keys.deletePermanently: false,
+            Keys.searchImageText: true,
+            Keys.showLinkPreviews: false,
             Keys.ignoredSourceAppBundleIDs: [],
             Keys.barHeight: BarResizeGeometry.defaultHeight,
             Keys.showBarResizeHandle: false,
@@ -424,6 +447,8 @@ final class Settings {
         promoteOnPaste = d.bool(forKey: Keys.promoteOnPaste)
         ignoreConcealed = d.bool(forKey: Keys.ignoreConcealed)
         deletePermanently = d.bool(forKey: Keys.deletePermanently)
+        searchImageText = d.bool(forKey: Keys.searchImageText)
+        showLinkPreviews = d.bool(forKey: Keys.showLinkPreviews)
         ignoredSourceAppBundleIDs = (d.stringArray(forKey: Keys.ignoredSourceAppBundleIDs) ?? [])
             .filter { !$0.isEmpty }
         let storedBarHeight = d.double(forKey: Keys.barHeight)
