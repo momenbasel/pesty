@@ -54,14 +54,7 @@ struct BarView: View {
 
     private var topBar: some View {
         HStack(spacing: 14) {
-            // The two builds sync through different systems: the App Store build uses
-            // CloudKit, everything else uses iCloud Drive. Gate the button on whichever
-            // one this build actually drives.
-            #if MAS
-            if settings.cloudKitSync { syncButton }
-            #else
-            if settings.iCloudSync { syncButton }
-            #endif
+            if CloudSyncService.available && settings.cloudKitSync { syncButton }
             searchIndicator
             PinboardTabs()
                 .layoutPriority(1)
@@ -80,14 +73,14 @@ struct BarView: View {
 
     private var syncButton: some View {
         Button {
-            AppController.shared.toggleICloudSync()
+            AppController.shared.setCloudSync(false)
         } label: {
-            Image(systemName: settings.iCloudSync ? "checkmark.icloud.fill" : "arrow.triangle.2.circlepath")
+            Image(systemName: "checkmark.icloud.fill")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(settings.iCloudSync ? Theme.selection : Theme.chromeTextSecondary)
+                .foregroundStyle(Theme.selection)
         }
         .buttonStyle(.plain)
-        .help(settings.iCloudSync ? "iCloud sync on" : "Turn on iCloud sync")
+        .help("Turn off iCloud sync")
     }
 
     private var searchIndicator: some View {

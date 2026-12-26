@@ -75,13 +75,10 @@ final class ClipboardStore {
         set { Settings.shared.historyLimit = newValue; trimHistory() }
     }
 
-    private var storeURL: URL
-    private var imagesDir: URL
-    private var baseDir: URL
+    @ObservationIgnored private(set) var database: SwiftDataStore?
+    private let imagesDir: URL
+    private let baseDir: URL
     private var saveWorkItem: DispatchWorkItem?
-
-    private var fileWatch: DispatchSourceFileSystemObject?
-    private var ignoreWatchUntil: Date = .distantPast
 
     static var localBase: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -92,30 +89,30 @@ final class ClipboardStore {
         ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
     }
 
-    static var iCloudBase: URL? {
-        guard !isSandboxed else { return nil }
-        let p = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: p.path) else { return nil }
-        return p.appendingPathComponent("Pesty", isDirectory: true)
-    }
-
-    var iCloudAvailable: Bool { ClipboardStore.iCloudBase != nil }
-
-    /// The on-disk store root (history JSON plus saved images), exposed so
+    /// The on-disk store root (history database plus saved images), exposed so
     /// Settings can report how much space history actually uses.
     var dataDirectory: URL { baseDir }
 
     init(baseDirectory: URL? = nil) {
-        let base = baseDirectory
-            ?? (Settings.shared.iCloudSync ? ClipboardStore.iCloudBase : nil)
-            ?? ClipboardStore.localBase
+        let base = baseDirectory ?? Self.localBase
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
-        storeURL = base.appendingPathComponent("store.json")
         prepareDirectories()
-        load()
-        if baseDirectory == nil && Settings.shared.iCloudSync { startWatching() }
+        let importDrive = baseDirectory == nil && !Self.isSandboxed
+            && UserDefaults.standard.bool(forKey: "iCloudSync")
+        let drive = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Pesty")
+        do {
+            let library = try SwiftDataStore(url: base.appendingPathComponent("library.sqlite"),
+                                             previousDrive: importDrive ? drive : nil)
+            database = library
+            history = library.snapshot.history
+            pinboards = library.snapshot.pinboards
+            selectFirst()
+            if importDrive { UserDefaults.standard.removeObject(forKey: "iCloudSync") }
+        } catch {
+            NSApp?.presentError(error)
+        }
     }
 
     private func prepareDirectories() {
@@ -278,9 +275,7 @@ final class ClipboardStore {
     private func markRetentionPruned(_ items: [ClipItem]) {
         let names = items.map { $0.id.uuidString }
         retentionPrunedRecordNames.formUnion(names)
-        #if MAS
-        CloudSyncService.shared.retainRemoteRecords(named: names)
-        #endif
+        if CloudSyncService.available { CloudSyncService.shared.retainRemoteRecords(named: names) }
     }
 
     /// Deletes a clip from the collection currently on screen only. A Pinboard
@@ -771,19 +766,6 @@ final class ClipboardStore {
         if let url = imageURL(for: item) { try? FileManager.default.removeItem(at: url) }
     }
 
-    private struct Snapshot: Codable {
-        var history: [ClipItem]
-        var pinboards: [Pinboard]
-    }
-
-    private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
-        history = snap.history
-        pinboards = snap.pinboards
-        selectFirst()
-    }
-
     private func scheduleSave() {
         saveWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }
@@ -792,11 +774,9 @@ final class ClipboardStore {
     }
 
     func saveNow() {
-        let snap = Snapshot(history: history, pinboards: pinboards)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
-        ignoreWatchUntil = Date().addingTimeInterval(1.5)
-        try? data.write(to: storeURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
+        guard let database else { return }
+        do { try database.save(.init(history: history, pinboards: pinboards)) }
+        catch { NSApp?.presentError(error); return }
         NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
     }
 
@@ -920,39 +900,6 @@ final class ClipboardStore {
         items.insert(item, at: idx)
     }
 
-    func setICloudSync(_ enabled: Bool) {
-        stopWatching()
-        let target = (enabled ? ClipboardStore.iCloudBase : ClipboardStore.localBase) ?? ClipboardStore.localBase
-        let newImages = target.appendingPathComponent("images", isDirectory: true)
-        let newStore = target.appendingPathComponent("store.json")
-        let fm = FileManager.default
-        try? fm.createDirectory(at: newImages, withIntermediateDirectories: true,
-                                attributes: [.posixPermissions: 0o700])
-
-        if fm.fileExists(atPath: newStore.path),
-           let data = try? Data(contentsOf: newStore),
-           let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            copyImages(from: imagesDir, to: newImages)
-            baseDir = target; imagesDir = newImages; storeURL = newStore
-            mergeExternal(snap)
-        } else {
-            copyImages(from: imagesDir, to: newImages)
-            baseDir = target; imagesDir = newImages; storeURL = newStore
-            saveNow()
-        }
-        prepareDirectories()
-        if enabled { startWatching() }
-    }
-
-    private func copyImages(from src: URL, to dst: URL) {
-        let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) else { return }
-        for f in files where f.pathExtension == "png" {
-            let target = dst.appendingPathComponent(f.lastPathComponent)
-            if !fm.fileExists(atPath: target.path) { try? fm.copyItem(at: f, to: target) }
-        }
-    }
-
     private func contentKey(_ item: ClipItem) -> String {
         switch item.type {
         case .image: return "img:" + (item.imageHash ?? item.imageFileName ?? item.id.uuidString)
@@ -960,58 +907,5 @@ final class ClipboardStore {
         case .file:  return "file:" + item.fileURLs.joined(separator: "|")
         default:     return "txt:" + (item.text ?? "")
         }
-    }
-
-    private func mergeExternal(_ snap: Snapshot) {
-        let before = history.count
-        var combined = (history + snap.history).sorted { $0.createdAt > $1.createdAt }
-        var seen = Set<String>()
-        var merged: [ClipItem] = []
-        for it in combined where seen.insert(contentKey(it)).inserted { merged.append(it) }
-        history = merged
-        trimHistory()
-
-        var byID: [UUID: Pinboard] = Dictionary(uniqueKeysWithValues: pinboards.map { ($0.id, $0) })
-        for b in snap.pinboards {
-            if var existing = byID[b.id] {
-                for it in b.items where !existing.items.contains(where: { $0.sameContent(as: it) }) {
-                    existing.items.append(it)
-                }
-                byID[b.id] = existing
-            } else {
-                byID[b.id] = b
-            }
-        }
-        pinboards = pinboards.map { byID[$0.id] ?? $0 }
-            + byID.values.filter { b in !pinboards.contains(where: { $0.id == b.id }) }
-
-        combined.removeAll()
-        selectFirst()
-        if history.count != before || !snap.history.isEmpty { saveNow() }
-    }
-
-    private func startWatching() {
-        stopWatching()
-        let fd = open(storeURL.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let src = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
-        src.setEventHandler { [weak self] in
-            guard let self else { return }
-            if Date() < self.ignoreWatchUntil { return }
-            if let data = try? Data(contentsOf: self.storeURL),
-               let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
-                self.mergeExternal(snap)
-            }
-            self.startWatching()
-        }
-        src.setCancelHandler { close(fd) }
-        src.resume()
-        fileWatch = src
-    }
-
-    private func stopWatching() {
-        fileWatch?.cancel()
-        fileWatch = nil
     }
 }

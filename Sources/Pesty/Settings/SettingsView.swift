@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import Combine
@@ -197,28 +198,15 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
 
-            #if MAS
-            Section("Sync") {
-                Toggle("Sync history with iCloud", isOn: Binding(
-                    get: { settings.cloudKitSync },
-                    set: { on in
-                        settings.cloudKitSync = on
-                        if on { CloudSyncService.shared.enable() } else { CloudSyncService.shared.stop() }
-                    }))
-                Text(CloudSyncService.shared.status)
-                    .font(.caption).foregroundStyle(.secondary)
+            if CloudSyncService.available {
+                Section("Sync") {
+                    Toggle("Sync history with iCloud", isOn: Binding(
+                        get: { settings.cloudKitSync },
+                        set: { AppController.shared.setCloudSync($0) }))
+                    Text(CloudSyncService.shared.status)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            #else
-            Section("Sync") {
-                Toggle("Sync clipboard via iCloud Drive", isOn: Binding(
-                    get: { settings.iCloudSync },
-                    set: { _ in AppController.shared.toggleICloudSync() }))
-                Text(ClipboardStore.shared.iCloudAvailable
-                     ? "Keeps your history and pinboards in sync across your Macs through iCloud Drive."
-                     : "Sign in to iCloud and enable iCloud Drive to use sync.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            #endif
 
             #if !MAS
             Section("Permissions") {

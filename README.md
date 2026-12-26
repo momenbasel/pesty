@@ -39,7 +39,7 @@ It is a faithful, native reimplementation of the Paste experience - built in **S
 - **Pinboards** - save clips you reuse into named collections that never expire. New pinboards get distinct colors while available. Right-click a pinboard to change its color.
 - **Card titles** - right-click a clip to rename it. Search by its title and use Reset Title to restore the type label. The copied content stays the same.
 - **History limits** - choose a count or age in Settings, check how many clips would be removed, then select Apply. Forever skips age-based deletion and keeps up to 5,000 history clips.
-- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via iCloud Drive.
+- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via CloudKit in builds signed with the Pesty iCloud entitlement. Other builds store clips locally.
 - **Instant search** - start typing to filter your whole history.
 - **Quick type filters** - a row of one-click chips under the bar narrows the strip to text, rich text, links, images, files, or colors, and composes with search and pinboards (Finder-copied image files appear under File). `⌘⇧F` cycles them from the keyboard.
 - **Keyboard-first** - arrow keys to move, `return` to paste, `⌘1`–`⌘9` to quick-paste, `⌫` or `⌘⌫` to delete, `esc` to close.
