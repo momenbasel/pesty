@@ -499,6 +499,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             changed = store.updateTextContent(text, richTextData: richTextData, for: item)
         case let .color(hex):
             changed = store.updateColorContent(hex, for: item)
+        case let .image(pngData, mode):
+            switch mode {
+            case .replace:
+                changed = store.updateImageContent(pngData, for: item)
+            case .copy:
+                if let copy = store.saveEditedImageCopy(pngData, from: item) {
+                    copyToast.show(message: String(localized: "Saved as new clip"),
+                                   symbol: "photo.on.rectangle.angled",
+                                   level: .popUpMenu)
+                    if previewedItemID == item.id { showPreview(for: copy) }
+                }
+                return
+            }
         }
         guard changed, let updated = store.item(withID: item.id) else { return }
         if previewedItemID == item.id { showPreview(for: updated) }
