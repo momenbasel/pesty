@@ -343,6 +343,12 @@ struct ClipCardView: View {
                   systemImage: "doc.on.doc")
         }
 
+        if ClipPreviewProvider.showsImage(item) {
+            Button { AppController.shared.copyTextInPictures(containing: item) } label: {
+                Label("Copy Text from Image", systemImage: "text.viewfinder")
+            }
+        }
+
         #if !MAS
         Button { AppController.shared.addToPasteStack(containing: item) } label: {
             Label("Add to Paste Stack", systemImage: "square.stack.3d.up")

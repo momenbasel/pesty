@@ -84,6 +84,43 @@ final class ImageTextTests: XCTestCase {
         try await wait { !store.imageText.texts.isEmpty }
     }
 
+    func testCopyingTextUsesTheIndexAndWorksWithoutIt() async throws {
+        actor Counter { var count = 0; func up() { count += 1 } }
+        let counter = Counter()
+        let index = ImageTextIndex(texts: ["image:known": "Known"],
+                                   recognize: { _ in await counter.up(); return "Fresh" }, persist: { _ in })
+        let url = URL(fileURLWithPath: "/x.png")
+        let known = ClipItem(type: .image, imageFileName: "a.png", imageHash: "known")
+        let new = ClipItem(type: .image, imageFileName: "b.png", imageHash: "new")
+        var text = await index.text(for: known, url: url)
+        XCTAssertEqual(text, "Known")
+        var count = await counter.count
+        XCTAssertEqual(count, 0)
+        // Not started: searching images is off, and nothing may be kept.
+        text = await index.text(for: new, url: url)
+        XCTAssertEqual(text, "Fresh")
+        count = await counter.count
+        XCTAssertEqual(count, 1)
+        XCTAssertFalse(index.hasRead(new))
+        text = await index.text(for: new, url: nil)
+        XCTAssertNil(text)
+    }
+
+    func testTextOfSeveralPicturesIsJoinedAndUnreadableOnesAreLeftOut() async throws {
+        let store = ClipboardStore(baseDirectory: try directory())
+        func picture(_ data: Data, _ hash: String) throws -> ClipItem {
+            ClipItem(type: .image, imageFileName: try XCTUnwrap(store.storeImageData(data)), imageHash: hash)
+        }
+        let first = try picture(try png("Alpha 11"), "1"), second = try picture(try png("Beta 22"), "2")
+        let empty = try picture(try png(""), "3"), broken = try picture(Data("no image".utf8), "4")
+        var text = await store.textInPictures(of: [first, empty, broken, second])
+        XCTAssertEqual(text, "Alpha 11\n\nBeta 22")
+        text = await store.textInPictures(of: [empty])
+        XCTAssertEqual(text, "")
+        text = await store.textInPictures(of: [broken])
+        XCTAssertNil(text)
+    }
+
     func testEachImageIsReadOnceAndNothingIsReadWhileOff() async throws {
         actor Counter { var urls: [URL] = []; func add(_ url: URL) { urls.append(url) } }
         let counter = Counter()

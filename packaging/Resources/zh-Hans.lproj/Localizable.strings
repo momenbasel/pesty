@@ -48,6 +48,12 @@
 "Choose the color stored in this clip." = "选择此剪贴内容中存储的颜色";
 "Clear Clipboard History" = "清除剪贴板历史";
 "Clear clipboard history?" = "要清除剪贴板历史记录吗？";
+"Copy Text from Image" = "复制图像中的文本";
+"Image text added to history" = "图像文本已添加到历史记录";
+"No text found in the image." = "图像中未找到文本。";
+"Reading Text…" = "正在识别文本…";
+"Text Copied" = "已复制文本";
+"The image could not be read." = "无法读取该图像。";
 "This removes all history (%@). Pinboards are kept." = "将移除全部历史记录（%@），保留置顶板。";
 "Delete pinboard “%@”?" = "要删除置顶板“%@”吗？";
 "This removes the pinboard and its contents (%@)." = "将移除此置顶板及其全部内容（%@）。";

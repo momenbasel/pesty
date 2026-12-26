@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = ClipboardStore.shared
     let monitor = ClipboardMonitor()
     private let copyToast = CopyToastController()
+    private var pictureTextTask: Task<Void, Never>?
 
     private var barController: BarWindowController?
     private var statusItem: NSStatusItem?
@@ -497,6 +498,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if Settings.shared.playSoundOnCopy { NSSound(named: "Tink")?.play() }
         hideBar()
+    }
+
+    /// Copies the text in a picture, or in all pictures of the selection, as a
+    /// new text clip. Vision can need half a minute for its first picture, so
+    /// the bar closes and the toast says what is going on.
+    func copyTextInPictures(containing item: ClipItem) {
+        let pictures = selection(containing: item).filter(ClipPreviewProvider.showsImage)
+        guard let first = pictures.first else { return }
+        hideBar()
+        if !pictures.allSatisfy(store.imageText.hasRead) {
+            copyToast.show(message: String(localized: "Reading Text…"), symbol: "text.viewfinder", linger: 90)
+        }
+        let change = NSPasteboard.general.changeCount
+        pictureTextTask?.cancel()
+        pictureTextTask = Task {
+            let text = await store.textInPictures(of: pictures)
+            guard !Task.isCancelled else { return }
+            guard let text, !text.isEmpty else {
+                copyToast.show(message: text == nil
+                                   ? String(localized: "The image could not be read.")
+                                   : String(localized: "No text found in the image."),
+                               symbol: "exclamationmark.triangle.fill", linger: 2.5)
+                return
+            }
+            let clip = ClipItem(type: .text, text: text,
+                                sourceBundleID: first.sourceBundleID, sourceAppName: first.sourceAppName)
+            guard NSPasteboard.general.changeCount == change else {
+                // Something else was copied while Vision was reading. That is
+                // what the next Command-V should paste, so only file the text.
+                store.addCaptured(clip)
+                copyToast.show(message: String(localized: "Image text added to history"))
+                return
+            }
+            monitor.suppressUntilChangeCount = PasteService.copy(clip)
+            store.addCaptured(clip)
+            copyToast.show(message: String(localized: "Text Copied"))
+            if Settings.shared.playSoundOnCopy { NSSound(named: "Tink")?.play() }
+        }
     }
 
     /// Pins clips dropped on a pinboard's tab, keeping their order. The bar may

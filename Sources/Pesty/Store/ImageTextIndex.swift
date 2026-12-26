@@ -46,6 +46,19 @@ final class ImageTextIndex {
         return lowercased[key]
     }
 
+    /// The text of one image, for copying it: what the index already has, or a
+    /// fresh reading, which also works while searching images is turned off.
+    /// Nil when the image cannot be read, empty when it has no text.
+    func text(for item: ClipItem, url: URL?) async -> String? {
+        if let known = Self.key(for: item).flatMap({ texts[$0] }) { return known }
+        guard let url else { return nil }
+        return await recognize(url)
+    }
+
+    func hasRead(_ item: ClipItem) -> Bool {
+        Self.key(for: item).map { texts[$0] != nil } ?? false
+    }
+
     func start() { isRunning = true }
 
     /// Turning the feature off also forgets what it found.

@@ -73,6 +73,7 @@
 "Copy" = "Kopieren";
 "Copy %lld Clips" = "%lld Clips kopieren";
 "Copy several things in a row, then paste them in the same order with ⌘V." = "Kopiere mehrere Dinge nacheinander und füge sie mit ⌘V in derselben Reihenfolge ein.";
+"Copy Text from Image" = "Text aus Bild kopieren";
 "Create Pinboard" = "Pinboard erstellen";
 "Create Pinboard…" = "Pinboard erstellen …";
 "Cut" = "Ausschneiden";
@@ -121,6 +122,7 @@
 "iCloud sync on" = "iCloud-Synchronisierung an";
 "Ignore passwords (concealed clips)" = "Passwörter ignorieren (verborgene Clips)";
 "Image" = "Bild";
+"Image text added to history" = "Bildtext zum Verlauf hinzugefügt";
 "Images and Links" = "Bilder und Links";
 "Italic" = "Kursiv";
 "Just now" = "Gerade eben";
@@ -143,6 +145,7 @@
 "No image clips in this collection. Copied image files count as File clips." = "Keine Bild-Clips in dieser Sammlung. Kopierte Bilddateien zählen als Datei-Clips.";
 "No matches for “%@”" = "Keine Treffer für „%@“";
 "No Pinboards Yet" = "Noch keine Pinboards";
+"No text found in the image." = "Im Bild wurde kein Text gefunden.";
 "Nothing copied yet" = "Noch nichts kopiert";
 "Nothing Selected" = "Nichts ausgewählt";
 "Now" = "Jetzt";
@@ -189,6 +192,7 @@
 "Purple" = "Lila";
 "Quick Paste" = "Schnelles Einfügen";
 "Quit Pesty" = "Pesty beenden";
+"Reading Text…" = "Text wird gelesen …";
 "Red" = "Rot";
 "Redo" = "Wiederholen";
 "Remove %lld Clips" = "%lld Clips entfernen";
@@ -244,8 +248,10 @@
 "Teal" = "Türkis";
 "Ten stable shades of the selected base color" = "Zehn feste Töne der gewählten Grundfarbe";
 "Text" = "Text";
+"Text Copied" = "Text kopiert";
 "Text is recognized on this Mac and never leaves it. Turning this off deletes the recognized text." = "Der Text wird auf diesem Mac erkannt und verlässt ihn nie. Beim Ausschalten wird der erkannte Text gelöscht.";
 "The collection changed. Nothing was deleted. Try again." = "Die Sammlung hat sich geändert. Es wurde nichts gelöscht. Versuche es erneut.";
+"The image could not be read." = "Das Bild konnte nicht gelesen werden.";
 "The original image is no longer available." = "Das Originalbild ist nicht mehr verfügbar.";
 "This also removes synced items from your other devices." = "Dadurch werden auch synchronisierte Objekte auf deinen anderen Geräten entfernt.";
 "This cannot be undone." = "Das lässt sich nicht widerrufen.";

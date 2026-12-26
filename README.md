@@ -40,7 +40,7 @@ It is a faithful, native reimplementation of the Paste experience - built in **S
 - **Drag and drop** - drop cards on a pinboard's tab to pin them, drag tabs into a new order, and sort the cards inside a pinboard.
 - **Space-bar preview** - press space to see the selected clip large; the arrow keys keep moving through the strip.
 - **Paste Stack** - copy several things in a row, then paste them in the same order with `⌘V`. Needs the Accessibility permission; not in the Mac App Store build.
-- **Search inside images** - text in screenshots and other image clips is recognized on your Mac and found by search.
+- **Search inside images** - text in screenshots and other image clips is recognized on your Mac and found by search. Right-click an image and choose **Copy Text from Image** to get the text itself.
 - **Link previews** - optionally show a link's title and picture on its card. Off by default, because it contacts the linked site.
 - **Card titles** - right-click a clip to rename it. Search by its title and use Reset Title to restore the type label. The copied content stays the same.
 - **History limits** - choose a count or age in Settings, check how many clips would be removed, then select Apply. Forever skips age-based deletion and keeps up to 5,000 history clips.

@@ -165,7 +165,21 @@ final class ClipboardStore {
     }
 
     func readText(in item: ClipItem) {
-        imageText.enqueue(item, url: item.type == .image ? imageURL(for: item) : ClipPreviewProvider.imageFileURL(for: item))
+        imageText.enqueue(item, url: pictureURL(for: item))
+    }
+
+    /// The text in the pictures of these clips, one after another. Nil when
+    /// none of them can be read, empty when there is no text in them.
+    func textInPictures(of items: [ClipItem]) async -> String? {
+        var texts: [String] = []
+        for item in items {
+            if let text = await imageText.text(for: item, url: pictureURL(for: item)) { texts.append(text) }
+        }
+        return texts.isEmpty ? nil : texts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private func pictureURL(for item: ClipItem) -> URL? {
+        item.type == .image ? imageURL(for: item) : ClipPreviewProvider.imageFileURL(for: item)
     }
 
     private func derivedSearchText(for item: ClipItem) -> String? {
