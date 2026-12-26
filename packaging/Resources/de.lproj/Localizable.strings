@@ -8,6 +8,8 @@
 "%lld line" = "%lld Zeile";
 "%lld lines" = "%lld Zeilen";
 "%lld pt" = "%lld pt";
+"%lld redaction" = "%lld Schwärzung";
+"%lld redactions" = "%lld Schwärzungen";
 "%lld word" = "%lld Wort";
 "%lld words" = "%lld Wörter";
 "%lldd" = "%lld T.";
@@ -43,6 +45,8 @@
 "Bar height" = "Höhe der Leiste";
 "Base color" = "Grundfarbe";
 "Behavior" = "Verhalten";
+"Blackout" = "Schwärzen";
+"Blackout (1)" = "Schwärzen (1)";
 "Blue" = "Blau";
 "Bold" = "Fett";
 "Branch" = "Branch";
@@ -77,6 +81,10 @@
 "Copy Text from Image" = "Text aus Bild kopieren";
 "Create Pinboard" = "Pinboard erstellen";
 "Create Pinboard…" = "Pinboard erstellen …";
+"Crop" = "Zuschneiden";
+"Crop (3)" = "Zuschneiden (3)";
+"Crop & Redact — %@" = "Zuschneiden & schwärzen – %@";
+"Crop & Redact…" = "Zuschneiden & schwärzen …";
 "Cut" = "Ausschneiden";
 "Cycle Type Filter" = "Typfilter wechseln";
 "Data" = "Daten";
@@ -91,6 +99,9 @@
 "Delete Pinboard" = "Pinboard löschen";
 "Delete pinboard “%@”?" = "Pinboard „%@“ löschen?";
 "Double-click to rename, right-click to change color, or drag to reorder" = "Doppelklicken zum Umbenennen, Rechtsklick für die Farbe, Ziehen zum Sortieren";
+"Drag edges to crop · double-click to reset" = "Ränder zum Zuschneiden ziehen · Doppelklick zum Zurücksetzen";
+"Drag over areas to cover them" = "Über Bereiche ziehen zum Schwärzen";
+"Drag over areas to pixelate them" = "Über Bereiche ziehen zum Verpixeln";
 "Drag vertically, or increment and decrement in ten-point steps." = "Senkrecht ziehen oder in Schritten von zehn Punkt ändern.";
 "Each source app keeps one of ten deterministic shades, so its cards stay recognizable without drifting too far from your chosen color." = "Jede Quell-App behält einen von zehn festen Farbtönen. So bleiben ihre Karten erkennbar und nah an deiner gewählten Farbe.";
 "Edit" = "Bearbeiten";
@@ -156,6 +167,7 @@
 "Open Settings" = "Einstellungen öffnen";
 "Option" = "Option";
 "Orange" = "Orange";
+"Original file stays unchanged" = "Originaldatei bleibt unverändert";
 "Paste" = "Einfügen";
 "Paste %lld Clips" = "%lld Clips einfügen";
 "Paste %lld Clips to %@" = "%lld Clips in %@ einfügen";
@@ -171,7 +183,7 @@
 "Pause Pesty" = "Pesty pausieren";
 "Permissions" = "Berechtigungen";
 "Pesty" = "Pesty";
-"Pesty can edit text, rich text, links, and colors. %@ clips are kept as-is." = "Pesty kann Text, formatierten Text, Links und Farben bearbeiten. Clips vom Typ „%@“ bleiben unverändert.";
+"Pesty can edit text, rich text, links, colors, and images. %@ clips are kept as-is." = "Pesty kann Text, formatierten Text, Links, Farben und Bilder bearbeiten. Clips vom Typ „%@“ bleiben unverändert.";
 "Pesty Settings" = "Pesty-Einstellungen";
 "Pesty will ignore copied content from the apps you choose." = "Pesty ignoriert alles, was du in den gewählten Apps kopierst.";
 "Pesty will not save anything copied while one of these apps is frontmost. Copies made from a browser extension are attributed to the browser, so add that too if you use one." = "Pesty speichert nichts, was du kopierst, während eine dieser Apps im Vordergrund ist. Kopien aus einer Browser-Erweiterung werden dem Browser zugeordnet. Füge ihn also ebenfalls hinzu, wenn du eine nutzt.";
@@ -179,9 +191,12 @@
 "Pinboard Color" = "Pinboard-Farbe";
 "Pink" = "Pink";
 "Pinned to “%@”" = "An „%@“ angeheftet";
+"Pixelate" = "Verpixeln";
+"Pixelate (2)" = "Verpixeln (2)";
 "Place the selected clip at the far right, like Paste." = "Setzt den ausgewählten Clip ganz nach rechts, wie bei Paste.";
 "Play sound on paste" = "Ton beim Einfügen";
 "Play sound when copying from Pesty" = "Ton beim Kopieren aus Pesty";
+"Press ⌫ to remove selection" = "⌫ zum Entfernen der Auswahl";
 "Press keys…" = "Tasten drücken …";
 "Preview" = "Vorschau";
 "Preview Unavailable" = "Vorschau nicht verfügbar";
@@ -196,6 +211,7 @@
 "Reading Text…" = "Text wird gelesen …";
 "Red" = "Rot";
 "Redo" = "Wiederholen";
+"Redo (⇧⌘Z)" = "Wiederholen (⇧⌘Z)";
 "Remove %lld Clips" = "%lld Clips entfernen";
 "Remove %lld Clips?" = "%lld Clips entfernen?";
 "Remove clips older than" = "Clips entfernen, die älter sind als";
@@ -205,6 +221,7 @@
 "Rename…" = "Umbenennen …";
 "Report an Issue" = "Problem melden";
 "Required to paste directly into other apps." = "Nötig, um direkt in andere Apps einzufügen.";
+"Reset Image Edits" = "Bildänderungen zurücksetzen";
 "Reset Title" = "Titel zurücksetzen";
 "Resize Paste Bar" = "Größe der Leiste ändern";
 "Restart Pesty" = "Pesty neu starten";
@@ -215,6 +232,9 @@
 "Right edge" = "Rechter Rand";
 "Save" = "Sichern";
 "Save (⌘↩)" = "Sichern (⌘↩)";
+"Save as Copy" = "Als Kopie";
+"Save as Copy (⇧⌘↩)" = "Als Kopie sichern (⇧⌘↩)";
+"Saved as new clip" = "Als neuer Clip gesichert";
 "Search" = "Suchen";
 "Search text in images" = "Text in Bildern durchsuchen";
 "Select a clip to copy it, then press ⌘V to paste it into your app." = "Wähle einen Clip, um ihn zu kopieren, und drücke dann ⌘V, um ihn in deine App einzufügen.";
@@ -253,6 +273,7 @@
 "Text Copied" = "Text kopiert";
 "Text is recognized on this Mac and never leaves it. Turning this off deletes the recognized text." = "Der Text wird auf diesem Mac erkannt und verlässt ihn nie. Beim Ausschalten wird der erkannte Text gelöscht.";
 "The collection changed. Nothing was deleted. Try again." = "Die Sammlung hat sich geändert. Es wurde nichts gelöscht. Versuche es erneut.";
+"The image could not be opened." = "Das Bild konnte nicht geöffnet werden.";
 "The image could not be read." = "Das Bild konnte nicht gelesen werden.";
 "The original image is no longer available." = "Das Originalbild ist nicht mehr verfügbar.";
 "This also removes synced items from your other devices." = "Dadurch werden auch synchronisierte Objekte auf deinen anderen Geräten entfernt.";
@@ -266,6 +287,7 @@
 "Turn off iCloud sync" = "iCloud-Synchronisierung ausschalten";
 "Underline" = "Unterstrichen";
 "Undo" = "Widerrufen";
+"Undo (⌘Z)" = "Widerrufen (⌘Z)";
 "Undo last deletion" = "Letztes Löschen widerrufen";
 "Undo the last deletion (⌘Z), available for 5 minutes" = "Letztes Löschen widerrufen (⌘Z), 5 Minuten lang möglich";
 "Use a stronger, higher-contrast version of each source app color." = "Verwendet eine kräftigere, kontrastreichere Farbe für jede Quell-App.";

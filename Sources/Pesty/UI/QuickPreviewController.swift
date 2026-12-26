@@ -71,7 +71,8 @@ private struct QuickPreviewView: View {
             if let item = store.selectedItem {
                 // A new identity per clip, so the text of the next one starts
                 // at its top instead of at the last scroll position.
-                ClipPreviewView(item: item).id(item.id)
+                ClipPreviewView(item: item)
+                    .id("\(item.id)|\(item.type.rawValue)|\(item.imageFileName ?? "")|\(item.imageHash ?? "")")
             } else {
                 ContentUnavailableView("Nothing Selected", systemImage: "eye.slash")
             }

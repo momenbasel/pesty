@@ -15,6 +15,9 @@ All notable changes to Pesty are documented here. The format is based on
   in the local library only, and deleted with the clip or by turning it off.
 - Copy Text from Image in the menu of image cards copies the recognized text as
   a new clip.
+- Crop & Redact in the menu of image cards lets you black out or pixelate
+  sensitive regions and crop screenshots, either replacing the clip (and
+  clearing the old unredacted file and OCR text) or saving an edited copy.
 - A Branch filter finds Git branch names among the copied texts, also inside Git
   commands, Git's output and links to a branch.
 - Paste Stack: copy several things, then paste them in order with Command-V.

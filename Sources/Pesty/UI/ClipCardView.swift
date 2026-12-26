@@ -51,10 +51,14 @@ struct ClipCardView: View {
             paste: { plain in AppController.shared.pasteItem(item, format: plain ? .plainText : .original) }))
         .onDrag { BarDrag.shared.begin(item, in: store) }
         .contextMenu { menu }
-        .task(id: item.id) { await loadPreview() }
-        .task(id: "\(item.id)\(settings.showLinkPreviews)") {
+        .task(id: previewTaskID) { await loadPreview() }
+        .task(id: "\(previewTaskID)\(settings.showLinkPreviews)") {
             if item.type == .link { await store.linkPreviews.load(item) } else { store.readText(in: item) }
         }
+    }
+
+    private var previewTaskID: String {
+        "\(item.id)|\(item.type.rawValue)|\(item.imageFileName ?? "")|\(item.imageHash ?? "")|\(item.fileURLs.first ?? "")"
     }
 
     private var header: some View {
@@ -358,7 +362,11 @@ struct ClipCardView: View {
         Divider()
 
         Button { AppController.shared.editItem(item) } label: {
-            Label("Edit", systemImage: "pencil")
+            if ClipPreviewProvider.showsImage(item) {
+                Label("Crop & Redact…", systemImage: "crop")
+            } else {
+                Label("Edit", systemImage: "pencil")
+            }
         }
         .disabled(!isEditable)
 
@@ -428,7 +436,7 @@ struct ClipCardView: View {
     }
 
     private var isEditable: Bool {
-        [.text, .richText, .link, .color].contains(item.type)
+        [.text, .richText, .link, .color].contains(item.type) || ClipPreviewProvider.showsImage(item)
     }
 
     private var writingToolsAvailable: Bool {

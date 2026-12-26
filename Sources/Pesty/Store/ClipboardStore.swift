@@ -178,7 +178,7 @@ final class ClipboardStore {
         return texts.isEmpty ? nil : texts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    private func pictureURL(for item: ClipItem) -> URL? {
+    func pictureURL(for item: ClipItem) -> URL? {
         item.type == .image ? imageURL(for: item) : ClipPreviewProvider.imageFileURL(for: item)
     }
 
@@ -628,33 +628,127 @@ final class ClipboardStore {
         }
     }
 
+    @discardableResult
+    func updateImageContent(_ pngData: Data, for item: ClipItem) -> Bool {
+        guard ClipPreviewProvider.showsImage(item), !pngData.isEmpty else { return false }
+        let hash = ImageRedactor.sha256Hex(pngData)
+        if item.type == .image, item.imageHash == hash { return false }
+        guard let fileName = storeImageData(pngData) else { return false }
+
+        let changed = updateContent(of: item) { existing in
+            var updated = existing
+            updated.type = .image
+            updated.text = nil
+            updated.rtfData = nil
+            updated.htmlData = nil
+            updated.fileURLs = []
+            updated.colorHex = nil
+            updated.imageFileName = fileName
+            updated.imageHash = hash
+            return updated
+        }
+        if changed {
+            // Immediately forget the unredacted image's OCR text and queue the
+            // edited image so redacted secrets stop matching search at once.
+            refreshDerivedContent()
+        } else {
+            try? FileManager.default.removeItem(at: imagesDir.appendingPathComponent(fileName))
+        }
+        return changed
+    }
+
+    @discardableResult
+    func saveEditedImageCopy(_ pngData: Data, from original: ClipItem) -> ClipItem? {
+        guard ClipPreviewProvider.showsImage(original), !pngData.isEmpty else { return nil }
+        let hash = ImageRedactor.sha256Hex(pngData)
+        guard let fileName = storeImageData(pngData) else { return nil }
+        let copy = ClipItem(
+            type: .image,
+            imageFileName: fileName,
+            imageHash: hash,
+            sourceBundleID: original.sourceBundleID,
+            sourceAppName: original.sourceAppName,
+            customTitle: original.customTitle
+        )
+
+        if let b = pinboards.firstIndex(where: { $0.items.contains(where: { $0.id == original.id }) }),
+           let i = pinboards[b].items.firstIndex(where: { $0.id == original.id }) {
+            if let existing = pinboards[b].items.first(where: { $0.sameContent(as: copy) }) {
+                deleteImageFile(copy)
+                if source == .pinboard(pinboards[b].id), visibleItems.contains(where: { $0.id == existing.id }) {
+                    selectedID = existing.id
+                    selectionAnchorID = existing.id
+                }
+                return existing
+            }
+            pinboards[b].items.insert(copy, at: i)
+            if source == .pinboard(pinboards[b].id), visibleItems.contains(where: { $0.id == copy.id }) {
+                selectedID = copy.id
+                selectionAnchorID = copy.id
+            }
+            refreshDerivedContent()
+            scheduleSave()
+            return copy
+        }
+
+        if let existingIdx = history.firstIndex(where: { $0.sameContent(as: copy) }) {
+            deleteImageFile(copy)
+            var existing = history.remove(at: existingIdx)
+            existing.createdAt = copy.createdAt
+            history.insert(existing, at: 0)
+            if source == .history, visibleItems.contains(where: { $0.id == existing.id }) {
+                selectedID = existing.id
+                selectionAnchorID = existing.id
+            }
+            refreshDerivedContent()
+            scheduleSave()
+            return existing
+        }
+
+        history.insert(copy, at: 0)
+        trimHistory()
+        if source == .history, visibleItems.contains(where: { $0.id == copy.id }) {
+            selectedID = copy.id
+            selectionAnchorID = copy.id
+        }
+        refreshDerivedContent()
+        scheduleSave()
+        return copy
+    }
+
     private func updateContent(of item: ClipItem, transform: (ClipItem) -> ClipItem) -> Bool {
         var changed = false
+        var replaced: [ClipItem] = []
         let now = Date()
 
         if let i = history.firstIndex(where: { $0.id == item.id }) {
-            var updated = transform(history[i])
-            if updated != history[i] {
+            let old = history[i]
+            var updated = transform(old)
+            if updated != old {
                 updated.createdAt = now
                 history.remove(at: i)
                 removeContentDuplicates(of: updated, in: &history)
                 history.insert(updated, at: 0)
+                replaced.append(old)
                 changed = true
             }
         }
 
         for b in pinboards.indices {
             guard let i = pinboards[b].items.firstIndex(where: { $0.id == item.id }) else { continue }
-            var updated = transform(pinboards[b].items[i])
-            if updated != pinboards[b].items[i] {
+            let old = pinboards[b].items[i]
+            var updated = transform(old)
+            if updated != old {
                 updated.createdAt = now
                 pinboards[b].items[i] = updated
                 removeContentDuplicates(of: updated, in: &pinboards[b].items)
+                replaced.append(old)
                 changed = true
             }
         }
 
         guard changed else { return false }
+        for old in replaced { deleteImageFile(old) }
         retentionPrunedRecordNames.remove(item.id.uuidString)
         if selectedItem == nil { selectFirst() }
         reconcileMultiSelection()
