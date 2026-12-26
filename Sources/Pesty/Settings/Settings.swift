@@ -471,6 +471,15 @@ final class Settings {
         HotKeyCenter.describe(keyCode: hotkeyKeyCode, modifiers: hotkeyModifiers)
     }
 
+    func isHotkey(_ event: NSEvent) -> Bool {
+        var modifiers = 0
+        if event.modifierFlags.contains(.command) { modifiers |= cmdKey }
+        if event.modifierFlags.contains(.shift) { modifiers |= shiftKey }
+        if event.modifierFlags.contains(.option) { modifiers |= optionKey }
+        if event.modifierFlags.contains(.control) { modifiers |= controlKey }
+        return Int(event.keyCode) == hotkeyKeyCode && modifiers == hotkeyModifiers
+    }
+
     var quickPasteModifierDisplay: String {
         ShortcutModifier(carbonValue: quickPasteModifier)?.symbol ?? "⌘"
     }

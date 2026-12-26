@@ -66,6 +66,9 @@ struct BarView: View {
             if store.hasUndoableDeletion {
                 undoButton
             }
+            #if !MAS
+            stackButton
+            #endif
             moreMenu
         }
         .padding(.horizontal, 18)
@@ -163,6 +166,22 @@ struct BarView: View {
         .help("Undo the last deletion (⌘Z), available for 5 minutes")
         .accessibilityLabel("Undo last deletion")
     }
+
+    #if !MAS
+    private var stackButton: some View {
+        let active = PasteStack.shared.isActive
+        return Button { AppController.shared.togglePasteStack() } label: {
+            Image(systemName: active ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(active ? Theme.selection : Theme.chromeTextSecondary)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(active ? "End Paste Stack (⌘⇧C)" : "Start Paste Stack (⌘⇧C)")
+        .accessibilityLabel(active ? "End Paste Stack" : "Start Paste Stack")
+    }
+    #endif
 
     private var moreMenu: some View {
         Menu {
@@ -297,14 +316,14 @@ struct BarView: View {
         let filteredType = store.typeFilter
         if !query.isEmpty {
             if let filteredType {
-                return String(localized: "No \(filteredType.label.lowercased()) matches for “\(query)”")
+                return String(localized: "No \(filteredType.inlineLabel) matches for “\(query)”")
             }
             return String(localized: "No matches for “\(query)”")
         }
         // A filter can only narrow a collection that has clips; when everything
         // is gone, "Nothing copied yet" is the truthful state.
         if let filteredType, !store.sourceItems.isEmpty {
-            return String(localized: "No \(filteredType.label.lowercased()) clips in this collection")
+            return String(localized: "No \(filteredType.inlineLabel) clips in this collection")
         }
         return String(localized: "Nothing copied yet")
     }

@@ -44,9 +44,9 @@ struct ClipTypeFilterBar: View {
                         // a stranded filter can always be tapped off again.
                         enabled: count > 0 || store.typeFilter == type,
                         help: helpText(for: type, count: count),
-                        accessibilityLabel: String(localized: "Show only \(type.label.lowercased()) clips"),
+                        accessibilityLabel: String(localized: "Show only \(type.inlineLabel) clips"),
                         accessibilityHint: count > 0 || store.typeFilter == type
-                            ? String(localized: "Show only \(type.label.lowercased()) clips")
+                            ? String(localized: "Show only \(type.inlineLabel) clips")
                             : String(localized: "No clips of this type in this collection")) {
                         // Clicking the selected type again returns to All, so
                         // the filter can be dismissed without aiming at a
@@ -66,8 +66,8 @@ struct ClipTypeFilterBar: View {
 
     private func helpText(for type: ClipType, count: Int) -> String {
         let availability = count > 0
-            ? String(localized: "Show only \(type.label.lowercased()) clips (\(count))")
-            : String(localized: "No \(type.label.lowercased()) clips in this collection")
+            ? String(localized: "Show only \(type.inlineLabel) clips (\(count))")
+            : String(localized: "No \(type.inlineLabel) clips in this collection")
         // "Image" is the image *data* kind; Finder-copied image files are
         // recorded as File clips and are not included here.
         guard type == .image else { return availability }

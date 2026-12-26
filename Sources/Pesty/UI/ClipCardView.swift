@@ -343,6 +343,12 @@ struct ClipCardView: View {
                   systemImage: "doc.on.doc")
         }
 
+        #if !MAS
+        Button { AppController.shared.addToPasteStack(containing: item) } label: {
+            Label("Add to Paste Stack", systemImage: "square.stack.3d.up")
+        }
+        #endif
+
         Divider()
 
         Button { AppController.shared.editItem(item) } label: {

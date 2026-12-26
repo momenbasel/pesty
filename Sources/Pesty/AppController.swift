@@ -20,6 +20,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var keyMonitor: Any?
     #if !MAS
     private var notedBlockedDirectPaste = false
+    private let stackPanel = PasteStackPanelController()
+    private var pasteObserver: Any?
+    private var stackMenuItem: NSMenuItem?
     #endif
 
     private(set) var previousApp: NSRunningApplication?
@@ -53,6 +56,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if Settings.shared.pasteDirectly && !AXIsProcessTrusted() {
             NSLog("Pesty: Direct paste unavailable. Accessibility permission is missing.")
         }
+        #endif
+        PasteStack.shared.onWrite = { [monitor] change in
+            monitor.suppressUntilChangeCount = change
+            TerminalPasteBridge.shared.clipboardChanged(monitor: monitor)
+        }
+        #if !MAS
+        PasteStack.shared.onActiveChange = { [weak self] in self?.pasteStackChanged(active: $0) }
         #endif
         monitor.start()
         store.updateDerivedContent()
@@ -183,6 +193,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      action: #selector(menuOpen), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(menuSettings), keyEquivalent: ",").target = self
+        #if !MAS
+        let stack = menu.addItem(withTitle: "", action: #selector(menuToggleStack), keyEquivalent: "")
+        stack.target = self
+        stackMenuItem = stack
+        updateStackMenuItem()
+        #endif
         let pause = menu.addItem(withTitle: String(localized: "Pause Pesty"), action: #selector(menuTogglePause), keyEquivalent: "")
         pause.target = self
         pauseMenuItem = pause
@@ -207,6 +223,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func menuOpen() { showBar() }
     @objc private func menuSettings() { showSettings() }
     @objc private func menuClear() { requestCollectionDeletion(.history) }
+    #if !MAS
+    @objc private func menuToggleStack() { togglePasteStack() }
+    #endif
     @objc private func menuTogglePause() { togglePestyPause() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
     @objc private func menuAbout() { showAbout() }
@@ -492,6 +511,61 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                        level: .popUpMenu)
     }
 
+    #if !MAS
+    // MARK: Paste Stack
+
+    func togglePasteStack() {
+        if PasteStack.shared.isActive {
+            PasteStack.shared.stop()
+        } else if startPasteStack() {
+            // The next step is copying something in another app.
+            hideBar()
+        }
+    }
+
+    func addToPasteStack(containing item: ClipItem) {
+        guard PasteStack.shared.isActive || startPasteStack() else { return }
+        PasteStack.shared.append(selection(containing: item))
+    }
+
+    /// Seeing Command-V in other apps takes the same permission as sending it.
+    private func startPasteStack() -> Bool {
+        guard AXIsProcessTrusted() else {
+            hideBar()
+            copyToast.show(message: String(localized: "Grant Accessibility in System Settings to use the Paste Stack."),
+                           symbol: "exclamationmark.triangle.fill", linger: 4)
+            PasteService.ensureAccessibility(prompt: true)
+            return false
+        }
+        if monitor.isPaused { togglePestyPause() }
+        PasteStack.shared.start()
+        return true
+    }
+
+    private func pasteStackChanged(active: Bool) {
+        if let pasteObserver { NSEvent.removeMonitor(pasteObserver) }
+        pasteObserver = nil
+        if active {
+            // Observes only; other apps get the event either way. It runs for
+            // as long as the stack is active and looks at nothing but Command-V.
+            pasteObserver = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+                guard !event.isARepeat,
+                      PasteStack.isPaste(characters: event.charactersIgnoringModifiers,
+                                         keyCode: Int(event.keyCode), flags: event.modifierFlags),
+                      !Settings.shared.isHotkey(event) else { return }
+                MainActor.assumeIsolated { PasteStack.shared.pasteObserved() }
+            }
+        }
+        stackPanel.setVisible(active)
+        updateStackMenuItem()
+    }
+
+    private func updateStackMenuItem() {
+        stackMenuItem?.title = PasteStack.shared.isActive
+            ? String(localized: "End Paste Stack") : String(localized: "Start Paste Stack")
+    }
+    #endif
+
     func copySelected() {
         copyItems(store.selectedItems)
     }
@@ -713,6 +787,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_ANSI_P:
             togglePestyPause()
             return true
+        #if !MAS
+        case kVK_ANSI_C:
+            togglePasteStack()
+            return true
+        #endif
         case kVK_ANSI_F:
             // Quick content-type filter: All -> each type present -> All.
             store.cycleTypeFilter()

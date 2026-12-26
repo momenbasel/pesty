@@ -40,6 +40,11 @@ final class ClipboardMonitor {
         guard let item = makeItem() else { return }
         ClipboardStore.shared.addCaptured(item)
         ClipboardStore.shared.readText(in: item)
+        // A repeated copy keeps the clip history already had, and its image file.
+        if PasteStack.shared.isActive,
+           let filed = ClipboardStore.shared.history.first(where: { $0.sameContent(as: item) }) {
+            PasteStack.shared.append([filed])
+        }
     }
 
     private func makeItem() -> ClipItem? {
