@@ -14,40 +14,7 @@ struct PinboardTabs: View {
                 }
 
                 ForEach(store.pinboards) { board in
-                    pill(title: board.name,
-                         dot: board.color,
-                         selected: store.source == .pinboard(board.id)) {
-                        store.source = .pinboard(board.id); store.selectFirst()
-                    }
-                    // Rename lived only in the context menu, which nobody found (#100).
-                    .simultaneousGesture(TapGesture(count: 2).onEnded { rename(board) })
-                    .help("Double-click to rename or right-click to change color")
-                    .contextMenu {
-                        Button("Rename…") { rename(board) }
-                        Picker("Pinboard Color", selection: Binding(
-                            get: { board.colorHex.uppercased() },
-                            set: { hex in
-                                if let color = PinboardColor(rawValue: hex) {
-                                    store.setPinboardColor(board.id, to: color)
-                                }
-                            }
-                        )) {
-                            ForEach(PinboardColor.allCases, id: \.self) { color in
-                                Label {
-                                    Text(color.name)
-                                } icon: {
-                                    Image(nsImage: Self.menuIcon(color: NSColor(Color(hex: color.rawValue) ?? .accentColor)))
-                                        .renderingMode(.original)
-                                }
-                                .tag(color.rawValue)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Divider()
-                        Button("Delete Pinboard", role: .destructive) {
-                            AppController.shared.requestCollectionDeletion(.pinboard(board.id))
-                        }
-                    }
+                    PinboardTab(board: board, selected: store.source == .pinboard(board.id))
                 }
 
                 Button(action: addPinboard) {
@@ -67,27 +34,7 @@ struct PinboardTabs: View {
     private func pill(title: String, dot: Color?, icon: String? = nil,
                       selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                if let dot {
-                    Circle().fill(dot).frame(width: 9, height: 9)
-                        .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.5))
-                        .accessibilityHidden(true)
-                }
-                Text(title)
-                    .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(selected ? Theme.chromeTextPrimary : Theme.chromeTextSecondary)
-            .padding(.horizontal, 12)
-            .frame(height: 29)
-            .background(selected ? Theme.pillSelected : Theme.pillBG, in: Capsule())
-            .overlay {
-                if selected { Capsule().strokeBorder(Theme.chromeTextPrimary.opacity(0.36), lineWidth: 1) }
-            }
+            TabPill(title: title, dot: dot, icon: icon, selected: selected)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -113,8 +60,101 @@ struct PinboardTabs: View {
         image.isTemplate = false
         return image
     }
+}
 
-    private func rename(_ board: Pinboard) {
+private struct TabPill: View {
+    let title: String
+    let dot: Color?
+    var icon: String?
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            if let dot {
+                Circle().fill(dot).frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.5))
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(selected ? Theme.chromeTextPrimary : Theme.chromeTextSecondary)
+        .padding(.horizontal, 12)
+        .frame(height: 29)
+        .background(selected ? Theme.pillSelected : Theme.pillBG, in: Capsule())
+        .overlay {
+            if selected { Capsule().strokeBorder(Theme.chromeTextPrimary.opacity(0.36), lineWidth: 1) }
+        }
+        .contentShape(Capsule())
+    }
+}
+
+/// A pinboard's tab. Gestures rather than a Button, which would keep the mouse
+/// to itself and never let a drag begin.
+private struct PinboardTab: View {
+    let board: Pinboard
+    let selected: Bool
+    @State private var targeted = false
+    private var store: ClipboardStore { ClipboardStore.shared }
+
+    var body: some View {
+        TabPill(title: board.name, dot: board.color, selected: selected)
+            .fixedSize()
+            .overlay {
+                if targeted { Capsule().strokeBorder(board.color, lineWidth: 2) }
+            }
+            .scaleEffect(targeted ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.12), value: targeted)
+            // Rename lived only in the context menu, which nobody found (#100).
+            .onTapGesture(count: 2) { rename() }
+            .simultaneousGesture(TapGesture().onEnded { open() })
+            .onDrag { BarDrag.shared.begin(board) }
+            .onDrop(of: [.pestyClip, .pestyPinboard],
+                    delegate: PinboardTabDrop(board: board, store: store, targeted: $targeted))
+            .help("Double-click to rename, right-click to change color, or drag to reorder")
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { open() }
+            .contextMenu {
+                Button("Rename…") { rename() }
+                Picker("Pinboard Color", selection: Binding(
+                    get: { board.colorHex.uppercased() },
+                    set: { hex in
+                        if let color = PinboardColor(rawValue: hex) {
+                            store.setPinboardColor(board.id, to: color)
+                        }
+                    }
+                )) {
+                    ForEach(PinboardColor.allCases, id: \.self) { color in
+                        Label {
+                            Text(color.name)
+                        } icon: {
+                            Image(nsImage: PinboardTabs.menuIcon(color: NSColor(Color(hex: color.rawValue) ?? .accentColor)))
+                                .renderingMode(.original)
+                        }
+                        .tag(color.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                Divider()
+                Button("Delete Pinboard", role: .destructive) {
+                    AppController.shared.requestCollectionDeletion(.pinboard(board.id))
+                }
+            }
+    }
+
+    private func open() {
+        store.source = .pinboard(board.id)
+        store.selectFirst()
+    }
+
+    private func rename() {
         if let name = TextPrompt.run(title: String(localized: "Rename Pinboard"),
                                      message: String(localized: "Enter a new name"),
                                      defaultValue: board.name) {

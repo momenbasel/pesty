@@ -41,5 +41,29 @@
     <string>public.app-category.productivity</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <!-- Drags inside the Paste Bar: a clip onto a pinboard, a tab to a new place. -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.greycorelabs.pesty.clip</string>
+            <key>UTTypeDescription</key>
+            <string>Pesty Clip</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.greycorelabs.pesty.pinboard</string>
+            <key>UTTypeDescription</key>
+            <string>Pesty Pinboard</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

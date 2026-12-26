@@ -49,7 +49,7 @@ struct ClipCardView: View {
             extendSelection: { store.extendSelection(to: item.id) },
             toggleSelection: { store.toggleSelection(item.id) },
             paste: { plain in AppController.shared.pasteItem(item, format: plain ? .plainText : .original) }))
-        .onDrag { ClipDragProvider.make(for: item) }
+        .onDrag { BarDrag.shared.begin(item, in: store) }
         .contextMenu { menu }
         .task(id: item.id) { await loadPreview() }
     }

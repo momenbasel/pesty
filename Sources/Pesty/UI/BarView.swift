@@ -4,6 +4,7 @@ struct BarView: View {
     let searchBridge: BarSearchFieldBridge
     @Bindable private var store = ClipboardStore.shared
     @Bindable private var settings = Settings.shared
+    @State private var insertionIndex: Int?
 
     private var searchIsActive: Bool {
         store.barInputMode == .search || !store.searchText.isEmpty
@@ -216,6 +217,9 @@ struct BarView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 26)
                 .animation(.spring(response: 0.34, dampingFraction: 0.8), value: store.visibleItems.count)
+                .overlay(alignment: .leading) { insertionMarker }
+                .onDrop(of: [.pestyClip],
+                        delegate: PinboardStripDrop(store: store, insertionIndex: $insertionIndex))
                 .id(Self.stripStartID)
             }
             .onChange(of: store.barPresentationToken) { _, _ in
@@ -236,6 +240,19 @@ struct BarView: View {
             .overlay { if store.visibleItems.isEmpty { emptyState } }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var insertionMarker: some View {
+        if let insertionIndex {
+            Capsule()
+                .fill(Theme.selection)
+                .frame(width: 4)
+                .padding(.top, 10)
+                .padding(.bottom, 26)
+                .offset(x: PinboardStripDrop.gapX(insertionIndex) - 2)
+                .allowsHitTesting(false)
+        }
     }
 
     /// The anchor preference decides whether the strip parks the selected

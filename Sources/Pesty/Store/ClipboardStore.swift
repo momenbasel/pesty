@@ -439,6 +439,39 @@ final class ClipboardStore {
         scheduleSave()
     }
 
+    /// Moves a pinboard to where another one is, which then makes room: tabs
+    /// dragged to the right end up behind the target, to the left before it.
+    func movePinboard(_ id: UUID, toPlaceOf targetID: UUID) {
+        guard id != targetID,
+              let from = pinboards.firstIndex(where: { $0.id == id }),
+              let to = pinboards.firstIndex(where: { $0.id == targetID }) else { return }
+        pinboards.insert(pinboards.remove(at: from), at: to)
+        scheduleSave()
+    }
+
+    /// History is ordered by time, and a filtered strip does not show where a
+    /// clip really sits, so cards can only be sorted in a whole pinboard.
+    var canReorderClips: Bool {
+        guard case .pinboard = source else { return false }
+        return typeFilter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Moves clips of the pinboard on screen in front of the card now at
+    /// `index`, keeping their order.
+    func moveClips(_ ids: Set<UUID>, to index: Int) {
+        guard canReorderClips, case .pinboard(let boardID) = source,
+              let b = pinboards.firstIndex(where: { $0.id == boardID }) else { return }
+        let items = pinboards[b].items
+        let moved = items.filter { ids.contains($0.id) }
+        guard !moved.isEmpty else { return }
+        let index = min(max(index, 0), items.count)
+        var result = items.filter { !ids.contains($0.id) }
+        result.insert(contentsOf: moved, at: items[..<index].filter { !ids.contains($0.id) }.count)
+        guard result != items else { return }
+        pinboards[b].items = result
+        scheduleSave()
+    }
+
     func setPinboardColor(_ id: UUID, to color: PinboardColor) {
         guard let i = pinboards.firstIndex(where: { $0.id == id }),
               pinboards[i].colorHex != color.rawValue else { return }
@@ -464,11 +497,14 @@ final class ClipboardStore {
         return .removed
     }
 
-    func saveToPinboard(_ item: ClipItem, boardID: UUID) {
-        guard let i = pinboards.firstIndex(where: { $0.id == boardID }) else { return }
-        if pinboards[i].items.contains(where: { $0.sameContent(as: item) }) { return }
+    /// False when the pinboard already holds the same content.
+    @discardableResult
+    func saveToPinboard(_ item: ClipItem, boardID: UUID) -> Bool {
+        guard let i = pinboards.firstIndex(where: { $0.id == boardID }),
+              !pinboards[i].items.contains(where: { $0.sameContent(as: item) }) else { return false }
         pinboards[i].items.insert(independentCopy(of: item, createdAt: item.createdAt), at: 0)
         scheduleSave()
+        return true
     }
 
     /// A copy with its own UUID and its own image file, so no two containers

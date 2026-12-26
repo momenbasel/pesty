@@ -478,6 +478,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hideBar()
     }
 
+    /// Pins clips dropped on a pinboard's tab, keeping their order. The bar may
+    /// be showing something else, so say what happened.
+    func pin(_ items: [ClipItem], to board: Pinboard) {
+        var pinned = 0
+        for item in items.reversed() where store.saveToPinboard(item, boardID: board.id) { pinned += 1 }
+        copyToast.show(message: pinned > 0
+                           ? String(localized: "Pinned to “\(board.name)”")
+                           : String(localized: "Already in “\(board.name)”"),
+                       symbol: pinned > 0 ? "pin.fill" : "checkmark.circle",
+                       level: .popUpMenu)
+    }
+
     func copySelected() {
         copyItems(store.selectedItems)
     }
