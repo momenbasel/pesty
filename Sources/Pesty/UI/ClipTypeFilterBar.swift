@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Paste Bar's always-visible content-type filter: one click narrows the
-/// strip to a single `ClipType`, which is the fastest answer to "where is that
+/// strip to a single `ClipKind`, which is the fastest answer to "where is that
 /// screenshot I copied?".
 ///
 /// It lives in its own row under the top chrome rather than inside it, so the
@@ -32,7 +32,7 @@ struct ClipTypeFilterBar: View {
                     store.typeFilter = nil
                 }
 
-                ForEach(ClipType.allCases, id: \.self) { type in
+                ForEach(ClipKind.allCases, id: \.self) { type in
                     let count = counts[type, default: 0]
                     ClipTypeFilterChip(
                         title: type.label,
@@ -64,10 +64,13 @@ struct ClipTypeFilterBar: View {
         .accessibilityValue(filterDescription)
     }
 
-    private func helpText(for type: ClipType, count: Int) -> String {
+    private func helpText(for type: ClipKind, count: Int) -> String {
         let availability = count > 0
             ? String(localized: "Show only \(type.inlineLabel) clips (\(count))")
             : String(localized: "No \(type.inlineLabel) clips in this collection")
+        if type == .branch, count > 0 {
+            return String(localized: "Show only Git branch names, and commands and links that contain one (\(count))")
+        }
         // "Image" is the image *data* kind; Finder-copied image files are
         // recorded as File clips and are not included here.
         guard type == .image else { return availability }

@@ -41,6 +41,7 @@
 "Base color" = "基准颜色";
 "Behavior" = "行为";
 "Bold" = "粗体";
+"Branch" = "分支";
 "Cancel" = "取消";
 "Card title" = "卡片标题";
 "Center" = "居中";
@@ -52,6 +53,7 @@
 "Image text added to history" = "图像文本已添加到历史记录";
 "No text found in the image." = "图像中未找到文本。";
 "Reading Text…" = "正在识别文本…";
+"Show only Git branch names, and commands and links that contain one (%lld)" = "仅显示 Git 分支名称，以及包含分支名称的命令和链接（%lld）";
 "Text Copied" = "已复制文本";
 "The image could not be read." = "无法读取该图像。";
 "This removes all history (%@). Pinboards are kept." = "将移除全部历史记录（%@），保留置顶板。";

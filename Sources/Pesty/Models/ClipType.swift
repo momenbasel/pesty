@@ -20,7 +20,9 @@ enum ClipType: String, Codable, CaseIterable {
     }
 
     /// The label inside a sentence. German capitalizes nouns there as well.
-    var inlineLabel: String {
+    var inlineLabel: String { Self.inline(label) }
+
+    static func inline(_ label: String) -> String {
         Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? label : label.lowercased()
     }
 

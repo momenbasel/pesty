@@ -48,7 +48,7 @@ final class ClipboardStore {
     /// The content-type narrowing applied on top of the current source, or nil
     /// for every type. Like the search query it lives for one presentation of
     /// the bar: opening the strip always starts unfiltered.
-    var typeFilter: ClipType? {
+    var typeFilter: ClipKind? {
         didSet {
             guard typeFilter != oldValue else { return }
             clearMultiSelection()
@@ -198,10 +198,10 @@ final class ClipboardStore {
 
     /// How many clips of each content type the current collection holds. The
     /// filter chips use this to stay off types that have nothing to show.
-    var typeCounts: [ClipType: Int] { ClipFilter.typeCounts(in: sourceItems) }
+    var typeCounts: [ClipKind: Int] { ClipFilter.typeCounts(in: sourceItems) }
 
     /// Types present in the current collection, in canonical order.
-    var availableTypes: [ClipType] { ClipFilter.availableTypes(in: sourceItems) }
+    var availableTypes: [ClipKind] { ClipFilter.availableTypes(in: sourceItems) }
 
     var visibleItems: [ClipItem] {
         ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems,

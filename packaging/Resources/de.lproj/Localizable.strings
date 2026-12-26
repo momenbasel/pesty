@@ -45,6 +45,7 @@
 "Behavior" = "Verhalten";
 "Blue" = "Blau";
 "Bold" = "Fett";
+"Branch" = "Branch";
 "Cancel" = "Abbrechen";
 "Card title" = "Titel der Karte";
 "Center" = "Mitte";
@@ -228,6 +229,7 @@
 "Show link previews" = "Link-Vorschauen zeigen";
 "Show only %@ clips" = "Nur Clips vom Typ „%@“ zeigen";
 "Show only %@ clips (%lld)" = "Nur Clips vom Typ „%@“ zeigen (%lld)";
+"Show only Git branch names, and commands and links that contain one (%lld)" = "Nur Git-Branch-Namen zeigen, auch in Befehlen und Links (%lld)";
 "Show only image clips (%lld). Copied image files count as File clips." = "Nur Bild-Clips zeigen (%lld). Kopierte Bilddateien zählen als Datei-Clips.";
 "Show Pesty" = "Pesty zeigen";
 "Show Pesty in the menu bar" = "Pesty in der Menüleiste zeigen";

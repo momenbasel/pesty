@@ -15,6 +15,8 @@ All notable changes to Pesty are documented here. The format is based on
   in the local library only, and deleted with the clip or by turning it off.
 - Copy Text from Image in the menu of image cards copies the recognized text as
   a new clip.
+- A Branch filter finds Git branch names among the copied texts, also inside Git
+  commands, Git's output and links to a branch.
 - Paste Stack: copy several things, then paste them in order with Command-V.
   Start it from the bar, the menu bar, or with Command-Shift-C in the bar.
 - Link previews with a page's title and picture. Off by default; links that
