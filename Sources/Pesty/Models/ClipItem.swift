@@ -61,8 +61,21 @@ struct ClipItem: Identifiable, Codable, Equatable {
         }
     }
 
-    var displayTitle: String {
-        if let t = customTitle, !t.isEmpty { return t }
+    var titleOverride: String? {
+        guard let title = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else { return nil }
+        return title
+    }
+
+    var cardTitle: String {
+        if let titleOverride { return titleOverride }
+        if type == .file, fileURLs.count > 1 { return String(localized: "\(fileURLs.count) files") }
+        return type.label
+    }
+
+    var displayTitle: String { titleOverride ?? contentTitle }
+
+    var contentTitle: String {
         switch type {
         case .link:
             if let t = text, let url = URL(string: t.trimmingCharacters(in: .whitespacesAndNewlines)) {

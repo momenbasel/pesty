@@ -199,7 +199,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func menuOpen() { showBar() }
     @objc private func menuSettings() { showSettings() }
-    @objc private func menuClear() { store.clearHistory() }
+    @objc private func menuClear() { requestCollectionDeletion(.history) }
     @objc private func menuTogglePause() { togglePestyPause() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
     @objc private func menuAbout() { showAbout() }
@@ -583,6 +583,65 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         store.delete(items: targets, permanently: permanently)
+    }
+
+    func requestCollectionDeletion(_ source: BarSource) {
+        let previous = suppressAutoHide
+        suppressAutoHide = true
+        defer { suppressAutoHide = previous }
+        let result: CollectionDeletionResult
+        switch source {
+        case .history:
+            result = store.clearHistory { count, pendingUndo in
+                Self.collectionDeletionAlert(boardName: nil, count: count, pendingUndo: pendingUndo)
+                    .runModal() == .alertSecondButtonReturn
+            }
+        case .pinboard(let id):
+            result = store.deletePinboard(id) { board, pendingUndo in
+                Self.collectionDeletionAlert(boardName: board.name, count: board.items.count, pendingUndo: pendingUndo)
+                    .runModal() == .alertSecondButtonReturn
+            }
+        }
+        if result == .changed {
+            copyToast.show(message: String(localized: "The collection changed. Nothing was deleted. Try again."),
+                           symbol: "exclamationmark.triangle", linger: 4, level: .modalPanel)
+        }
+    }
+
+    static func collectionDeletionAlert(boardName: String?, count: Int, pendingUndo: Bool) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let clips = count == 1 ? String(localized: "\(count) clip") : String(localized: "\(count) clips")
+        let action: String
+        if let boardName {
+            alert.messageText = String(localized: "Delete pinboard “\(boardName)”?")
+            alert.informativeText = String(localized: "This removes the pinboard and its contents (\(clips)).")
+            action = String(localized: "Delete Pinboard")
+        } else {
+            alert.messageText = String(localized: "Clear clipboard history?")
+            alert.informativeText = String(localized: "This removes all history (\(clips)). Pinboards are kept.")
+            action = String(localized: "Clear History")
+        }
+        alert.informativeText += " " + String(localized: "This cannot be undone.")
+        if pendingUndo {
+            alert.informativeText += " " + String(localized: "You will also lose Undo for all recent deletions.")
+        }
+        #if MAS
+        if Settings.shared.cloudKitSync {
+            alert.informativeText += " " + String(localized: "This also removes synced items from your other devices.")
+        }
+        #else
+        if Settings.shared.iCloudSync {
+            alert.informativeText += " " + String(localized: "This changes the shared iCloud Drive library. Other Macs may sync copies back.")
+        }
+        #endif
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        let remove = alert.addButton(withTitle: action)
+        remove.hasDestructiveAction = true
+        remove.keyEquivalent = ""
+        cancel.keyEquivalent = "\u{1b}"
+        alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
+        return alert
     }
 
     func deleteSelection(containing item: ClipItem) {

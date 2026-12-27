@@ -1,12 +1,39 @@
 import SwiftUI
 
+enum PinboardColor: String, CaseIterable {
+    case blue = "#5B8DEF"
+    case orange = "#E78827"
+    case green = "#249F64"
+    case purple = "#9564DE"
+    case red = "#DC5057"
+    case teal = "#149EAF"
+    case pink = "#DB519A"
+
+    var name: String {
+        switch self {
+        case .blue: return String(localized: "Blue")
+        case .orange: return String(localized: "Orange")
+        case .green: return String(localized: "Green")
+        case .purple: return String(localized: "Purple")
+        case .red: return String(localized: "Red")
+        case .teal: return String(localized: "Teal")
+        case .pink: return String(localized: "Pink")
+        }
+    }
+
+    static func suggested(for boards: [Pinboard]) -> Self {
+        let used = Set(boards.map { $0.colorHex.uppercased() })
+        return allCases.first { !used.contains($0.rawValue) } ?? allCases[boards.count % allCases.count]
+    }
+}
+
 struct Pinboard: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var colorHex: String
     var items: [ClipItem]
 
-    init(id: UUID = UUID(), name: String, colorHex: String = "#5B8DEF", items: [ClipItem] = []) {
+    init(id: UUID = UUID(), name: String, colorHex: String = PinboardColor.blue.rawValue, items: [ClipItem] = []) {
         self.id = id
         self.name = name
         self.colorHex = colorHex

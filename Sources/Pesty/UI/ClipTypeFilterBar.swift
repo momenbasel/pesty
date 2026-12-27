@@ -77,11 +77,6 @@ struct ClipTypeFilterBar: View {
     }
 }
 
-/// A single filter pill. Selected chips keep the bar's established
-/// white-pill style (the same one PinboardTabs uses) and borrow the type's
-/// accent for the icon and border only - filling the pill with the accent
-/// would leave white 12pt text below readable contrast for the lighter,
-/// warmer type colors.
 private struct ClipTypeFilterChip: View {
     let title: String
     let icon: String
@@ -127,12 +122,12 @@ private struct ClipTypeFilterChip: View {
     }
 
     private var background: Color {
-        if selected { return Color.white.opacity(0.24) }
+        if selected { return Theme.pillSelected }
         if hovering && enabled { return Theme.pillSelected.opacity(0.7) }
         return Theme.pillBG
     }
 
     private var borderColor: Color {
-        selected ? accent.opacity(0.95) : Color.black.opacity(0.10)
+        selected ? accent.opacity(0.95) : Theme.chromeTextPrimary.opacity(0.10)
     }
 }

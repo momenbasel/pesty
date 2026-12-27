@@ -47,7 +47,7 @@ struct BarView: View {
         if #available(macOS 26.0, *) {
             Color.clear
         } else {
-            VisualEffectView(material: .hudWindow)
+            VisualEffectView(material: .popover)
             Theme.panelTint
         }
     }
@@ -178,7 +178,7 @@ struct BarView: View {
             Button { store.cycleTypeFilter() } label: {
                 Label("Cycle Type Filter", systemImage: "line.3.horizontal.decrease.circle")
             }
-            Button { store.clearHistory() } label: {
+            Button { AppController.shared.requestCollectionDeletion(.history) } label: {
                 Label("Clear History", systemImage: "trash")
             }
             Divider()

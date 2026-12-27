@@ -18,7 +18,6 @@ final class CopyToastController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.level = .floating
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.contentView = host
@@ -27,7 +26,8 @@ final class CopyToastController {
     /// A notice sized to its text; the default is the plain copy confirmation.
     func show(message: String = String(localized: "Copied to Clipboard"),
               symbol: String = "checkmark.circle.fill",
-              linger: TimeInterval = 1.25) {
+              linger: TimeInterval = 1.25,
+              level: NSWindow.Level = .floating) {
         dismissWorkItem?.cancel()
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
             ?? NSScreen.main
@@ -40,6 +40,7 @@ final class CopyToastController {
         let frame = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + 34))
         panel.alphaValue = 0
+        panel.level = level
         panel.orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { context in

@@ -125,6 +125,10 @@ enum HistoryRetentionPreset: Int, CaseIterable, Identifiable {
 
     var sliderIndex: Double { Double(rawValue) }
 
+    static func title(forDays days: Int) -> String {
+        allCases.first { $0.days == days }?.title ?? String(localized: "\(days) days")
+    }
+
     /// Snaps an arbitrary day count (including ones from before this preset
     /// set existed) to its nearest stop, so old UserDefaults values still
     /// land on a sensible position on the slider.

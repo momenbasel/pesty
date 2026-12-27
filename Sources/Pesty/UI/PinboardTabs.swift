@@ -21,11 +21,31 @@ struct PinboardTabs: View {
                     }
                     // Rename lived only in the context menu, which nobody found (#100).
                     .simultaneousGesture(TapGesture(count: 2).onEnded { rename(board) })
-                    .help("Double-click or right-click to rename")
+                    .help("Double-click to rename or right-click to change color")
                     .contextMenu {
                         Button("Rename…") { rename(board) }
+                        Picker("Pinboard Color", selection: Binding(
+                            get: { board.colorHex.uppercased() },
+                            set: { hex in
+                                if let color = PinboardColor(rawValue: hex) {
+                                    store.setPinboardColor(board.id, to: color)
+                                }
+                            }
+                        )) {
+                            ForEach(PinboardColor.allCases, id: \.self) { color in
+                                Label {
+                                    Text(color.name)
+                                } icon: {
+                                    Image(nsImage: Self.menuIcon(color: NSColor(Color(hex: color.rawValue) ?? .accentColor)))
+                                        .renderingMode(.original)
+                                }
+                                .tag(color.rawValue)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Divider()
                         Button("Delete Pinboard", role: .destructive) {
-                            store.deletePinboard(board.id)
+                            AppController.shared.requestCollectionDeletion(.pinboard(board.id))
                         }
                     }
                 }
@@ -39,6 +59,7 @@ struct PinboardTabs: View {
                 }
                 .buttonStyle(.plain)
                 .help("New Pinboard")
+                .accessibilityLabel("New Pinboard")
             }
         }
     }
@@ -52,25 +73,45 @@ struct PinboardTabs: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 if let dot {
-                    Circle().fill(dot).frame(width: 7, height: 7)
+                    Circle().fill(dot).frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.5))
+                        .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(selected ? Theme.chromeTextPrimary : Theme.chromeTextSecondary)
             .padding(.horizontal, 12)
             .frame(height: 29)
             .background(selected ? Theme.pillSelected : Theme.pillBG, in: Capsule())
+            .overlay {
+                if selected { Capsule().strokeBorder(Theme.chromeTextPrimary.opacity(0.36), lineWidth: 1) }
+            }
         }
         .buttonStyle(.plain)
         .fixedSize()
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
         .animation(.easeOut(duration: 0.15), value: selected)
     }
 
     private func addPinboard() {
-        let board = store.addPinboard(name: String(localized: "New Pinboard"))
+        guard let name = TextPrompt.run(title: String(localized: "Create Pinboard"),
+                                        message: String(localized: "Name")) else { return }
+        let board = store.addPinboard(name: name)
         store.source = .pinboard(board.id)
+        store.selectFirst()
+    }
+
+    static func menuIcon(color: NSColor) -> NSImage {
+        let size = NSSize(width: 12, height: 12)
+        let image = NSImage(size: size, flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     private func rename(_ board: Pinboard) {

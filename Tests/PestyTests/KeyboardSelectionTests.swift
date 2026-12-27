@@ -51,6 +51,44 @@ final class KeyboardSelectionTests: XCTestCase {
         XCTAssertEqual(store.multiSelectedIDs, ids(clips[2...3]))
     }
 
+    func testRemoteDeleteKeepsFocusOnTheSurvivingEndOfTheRange() {
+        let (store, clips) = makeStore()
+        store.select(clips[1].id)
+        store.extendSelection(to: clips[3].id)
+        store.applyRemoteDeletes(ids: [clips[3].id])
+        XCTAssertEqual(store.selectedItems, Array(clips[1...2]))
+        XCTAssertEqual(store.selectedID, clips[2].id)
+        store.extendSelection(by: -1)
+        XCTAssertEqual(store.selectedItems, [clips[1]])
+    }
+
+    func testRemoteDeletePreservesTheReverseRangeAnchor() {
+        let (store, clips) = makeStore()
+        store.select(clips[3].id)
+        store.extendSelection(to: clips[1].id)
+        store.applyRemoteDeletes(ids: [clips[1].id])
+        XCTAssertEqual(store.selectedID, clips[2].id)
+        store.extendSelection(by: 1)
+        XCTAssertEqual(store.selectedItems, [clips[3]])
+    }
+
+    func testRetentionKeepsFocusOnTheSurvivingEndOfTheRange() throws {
+        let (store, clips) = makeStore()
+        try XCTSkipUnless(Settings.shared.historyRetentionMode == .itemCount)
+        let limit = store.historyLimit
+        for i in clips.count..<limit {
+            store.addCaptured(ClipItem(type: .text, text: "Filler \(i)"))
+        }
+        store.select(clips[2].id)
+        store.extendSelection(to: clips[4].id)
+        store.addCaptured(ClipItem(type: .text, text: "New"))
+        XCTAssertEqual(store.history.count, limit)
+        XCTAssertEqual(store.selectedID, clips[3].id)
+        XCTAssertEqual(store.selectedItems, Array(clips[2...3]))
+        store.extendSelection(by: -1)
+        XCTAssertEqual(store.selectedItems, [clips[2]])
+    }
+
     func testShiftArrowStopsAtTheEndsOfTheStrip() {
         let (store, clips) = makeStore()
 
