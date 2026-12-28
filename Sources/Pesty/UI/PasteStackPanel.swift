@@ -27,6 +27,7 @@ final class PasteStackPanelController {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: frame.maxX - Self.size.width - 16, y: frame.maxY - Self.size.height - 16))
         }
+        panel.rejoinAllSpaces()
         panel.orderFrontRegardless()
     }
 

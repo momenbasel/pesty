@@ -26,6 +26,10 @@ All notable changes to Pesty are documented here. The format is based on
   look private and local addresses are never opened.
 - German.
 
+### Fixed
+- The Paste Bar opens over full-screen apps again. After a while it could stay
+  tied to a single desktop, so the shortcut seemed to do nothing.
+
 ## [1.4.0] - 2026-11-19
 
 ### Added
