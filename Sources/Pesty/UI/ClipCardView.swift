@@ -50,7 +50,9 @@ struct ClipCardView: View {
             toggleSelection: { store.toggleSelection(item.id) },
             paste: { AppController.shared.pasteItem(item) }))
         .onDrag { ClipDragProvider.make(for: item) }
-        .contextMenu { menu }
+        .contextMenu {
+            if isConcealed { concealedMenu } else { menu }
+        }
         .task(id: item.id) { await loadPreview() }
     }
 
@@ -97,7 +99,60 @@ struct ClipCardView: View {
             )
     }
 
+    @ViewBuilder
     private var body_: some View {
+        if isConcealed {
+            concealedContent
+                .background(Theme.cardBody)
+        } else {
+            regularBody
+        }
+    }
+
+    private var isConcealed: Bool { store.isConcealed(item.id) }
+
+    /// A password-manager copy: kept in memory for a few minutes, shown as
+    /// dots instead of its text, and pasted as the real value.
+    private var concealedContent: some View {
+        VStack(spacing: 10) {
+            Spacer(minLength: 0)
+            Image(systemName: "lock.fill")
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(Theme.cardTextTertiary)
+            Text(String(repeating: "\u{2022}", count: min(12, max(6, item.charCount))))
+                .font(.system(size: 18, weight: .bold))
+                .tracking(2)
+                .foregroundStyle(Theme.cardTextPrimary.opacity(0.7))
+            Spacer(minLength: 0)
+            Text(concealedExpiryText)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.cardTextSecondary)
+                .padding(.bottom, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var concealedExpiryText: String {
+        guard let expiry = store.concealedExpiry(for: item.id) else { return String(localized: "Hidden") }
+        let minutes = max(1, Int(ceil(expiry.timeIntervalSinceNow / 60)))
+        return String(localized: "Hidden \u{00B7} forgotten in \(minutes) min")
+    }
+
+    @ViewBuilder
+    private var concealedMenu: some View {
+        Button { AppController.shared.pasteItem(item) } label: {
+            Label("Paste", systemImage: "doc.on.clipboard")
+        }
+        Button { AppController.shared.copySelection(containing: item) } label: {
+            Label("Copy", systemImage: "doc.on.doc")
+        }
+        Divider()
+        Button(role: .destructive) { store.forgetConcealed(item.id) } label: {
+            Label("Forget Now", systemImage: "trash")
+        }
+    }
+
+    private var regularBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
