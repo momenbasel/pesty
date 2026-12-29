@@ -5,6 +5,7 @@ enum ClipEditor {
     enum Edit {
         case text(String, richTextData: Data?)
         case color(String)
+        case image(Data, mode: ImageClipEditorController.SaveMode)
     }
 
     static func run(for item: ClipItem, launchWritingTools: Bool = false) -> Edit? {
@@ -15,10 +16,34 @@ enum ClipEditor {
                                             launchWritingTools: launchWritingTools).run()
         case .color:
             return editColor(item)
-        case .image, .file:
+        case .image:
+            return editImage(item)
+        case .file:
+            if ClipPreviewProvider.showsImage(item) {
+                return editImage(item)
+            }
             showUnsupportedEditor(for: item)
             return nil
         }
+    }
+
+    private static func editImage(_ item: ClipItem) -> Edit? {
+        guard let url = ClipboardStore.shared.pictureURL(for: item),
+              let cgImage = ImageRedactor.loadOrientedImage(from: url) else {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "The image could not be opened.")
+            alert.informativeText = String(localized: "The original image is no longer available.")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.runModal()
+            return nil
+        }
+        let controller = ImageClipEditorController(
+            image: cgImage,
+            title: String(localized: "Crop & Redact — \(item.displayTitle)"),
+            isFileBacked: item.type == .file
+        )
+        guard let result = controller.run() else { return nil }
+        return .image(result.pngData, mode: result.mode)
     }
 
     private static func editColor(_ item: ClipItem) -> Edit? {
@@ -39,7 +64,7 @@ enum ClipEditor {
     private static func showUnsupportedEditor(for item: ClipItem) {
         let alert = NSAlert()
         alert.messageText = String(localized: "This clip can't be edited")
-        alert.informativeText = String(localized: "Pesty can edit text, rich text, links, and colors. \(item.type.label) clips are kept as-is.")
+        alert.informativeText = String(localized: "Pesty can edit text, rich text, links, colors, and images. \(item.type.label) clips are kept as-is.")
         alert.addButton(withTitle: String(localized: "OK"))
         alert.runModal()
     }

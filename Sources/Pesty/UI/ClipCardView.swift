@@ -51,7 +51,11 @@ struct ClipCardView: View {
             paste: { AppController.shared.pasteItem(item) }))
         .onDrag { ClipDragProvider.make(for: item) }
         .contextMenu { menu }
-        .task(id: item.id) { await loadPreview() }
+        .task(id: previewTaskID) { await loadPreview() }
+    }
+
+    private var previewTaskID: String {
+        "\(item.id)|\(item.type.rawValue)|\(item.imageFileName ?? "")|\(item.imageHash ?? "")|\(item.fileURLs.first ?? "")"
     }
 
     private var header: some View {
@@ -329,7 +333,11 @@ struct ClipCardView: View {
         Divider()
 
         Button { AppController.shared.editItem(item) } label: {
-            Label("Edit", systemImage: "pencil")
+            if ClipPreviewProvider.showsImage(item) {
+                Label("Crop & Redact…", systemImage: "crop")
+            } else {
+                Label("Edit", systemImage: "pencil")
+            }
         }
         .disabled(!isEditable)
 
@@ -399,7 +407,7 @@ struct ClipCardView: View {
     }
 
     private var isEditable: Bool {
-        [.text, .richText, .link, .color].contains(item.type)
+        [.text, .richText, .link, .color].contains(item.type) || ClipPreviewProvider.showsImage(item)
     }
 
     private var writingToolsAvailable: Bool {
