@@ -4,6 +4,7 @@ struct BarView: View {
     let searchBridge: BarSearchFieldBridge
     @Bindable private var store = ClipboardStore.shared
     @Bindable private var settings = Settings.shared
+    @State private var insertionIndex: Int?
 
     private var searchIsActive: Bool {
         store.barInputMode == .search || !store.searchText.isEmpty
@@ -54,14 +55,7 @@ struct BarView: View {
 
     private var topBar: some View {
         HStack(spacing: 14) {
-            // The two builds sync through different systems: the App Store build uses
-            // CloudKit, everything else uses iCloud Drive. Gate the button on whichever
-            // one this build actually drives.
-            #if MAS
-            if settings.cloudKitSync { syncButton }
-            #else
-            if settings.iCloudSync { syncButton }
-            #endif
+            if CloudSyncService.available && settings.cloudKitSync { syncButton }
             searchIndicator
             PinboardTabs()
                 .layoutPriority(1)
@@ -72,6 +66,9 @@ struct BarView: View {
             if store.hasUndoableDeletion {
                 undoButton
             }
+            #if !MAS
+            stackButton
+            #endif
             moreMenu
         }
         .padding(.horizontal, 18)
@@ -80,14 +77,14 @@ struct BarView: View {
 
     private var syncButton: some View {
         Button {
-            AppController.shared.toggleICloudSync()
+            AppController.shared.setCloudSync(false)
         } label: {
-            Image(systemName: settings.iCloudSync ? "checkmark.icloud.fill" : "arrow.triangle.2.circlepath")
+            Image(systemName: "checkmark.icloud.fill")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(settings.iCloudSync ? Theme.selection : Theme.chromeTextSecondary)
+                .foregroundStyle(Theme.selection)
         }
         .buttonStyle(.plain)
-        .help(settings.iCloudSync ? "iCloud sync on" : "Turn on iCloud sync")
+        .help("Turn off iCloud sync")
     }
 
     private var searchIndicator: some View {
@@ -170,6 +167,22 @@ struct BarView: View {
         .accessibilityLabel("Undo last deletion")
     }
 
+    #if !MAS
+    private var stackButton: some View {
+        let active = PasteStack.shared.isActive
+        return Button { AppController.shared.togglePasteStack() } label: {
+            Image(systemName: active ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(active ? Theme.selection : Theme.chromeTextSecondary)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(active ? "End Paste Stack (⌘⇧C)" : "Start Paste Stack (⌘⇧C)")
+        .accessibilityLabel(active ? "End Paste Stack" : "Start Paste Stack")
+    }
+    #endif
+
     private var moreMenu: some View {
         Menu {
             Button { AppController.shared.showSettings() } label: {
@@ -223,6 +236,9 @@ struct BarView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 26)
                 .animation(.spring(response: 0.34, dampingFraction: 0.8), value: store.visibleItems.count)
+                .overlay(alignment: .leading) { insertionMarker }
+                .onDrop(of: [.pestyClip],
+                        delegate: PinboardStripDrop(store: store, insertionIndex: $insertionIndex))
                 .id(Self.stripStartID)
             }
             .onChange(of: store.barPresentationToken) { _, _ in
@@ -243,6 +259,19 @@ struct BarView: View {
             .overlay { if store.visibleItems.isEmpty { emptyState } }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var insertionMarker: some View {
+        if let insertionIndex {
+            Capsule()
+                .fill(Theme.selection)
+                .frame(width: 4)
+                .padding(.top, 10)
+                .padding(.bottom, 26)
+                .offset(x: PinboardStripDrop.gapX(insertionIndex) - 2)
+                .allowsHitTesting(false)
+        }
     }
 
     /// The anchor preference decides whether the strip parks the selected
@@ -287,14 +316,14 @@ struct BarView: View {
         let filteredType = store.typeFilter
         if !query.isEmpty {
             if let filteredType {
-                return String(localized: "No \(filteredType.label.lowercased()) matches for “\(query)”")
+                return String(localized: "No \(filteredType.inlineLabel) matches for “\(query)”")
             }
             return String(localized: "No matches for “\(query)”")
         }
         // A filter can only narrow a collection that has clips; when everything
         // is gone, "Nothing copied yet" is the truthful state.
         if let filteredType, !store.sourceItems.isEmpty {
-            return String(localized: "No \(filteredType.label.lowercased()) clips in this collection")
+            return String(localized: "No \(filteredType.inlineLabel) clips in this collection")
         }
         return String(localized: "Nothing copied yet")
     }

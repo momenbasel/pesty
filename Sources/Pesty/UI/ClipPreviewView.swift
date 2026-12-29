@@ -25,9 +25,15 @@ struct ClipPreviewView: View {
 
             Divider()
 
-            ScrollView {
+            if ClipPreviewProvider.showsImage(item) {
+                // A picture is scaled to the window; only text needs to scroll.
                 preview
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ScrollView {
+                    preview
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
         }
         .padding(20)
@@ -58,6 +64,13 @@ struct ClipPreviewView: View {
             }
         case .file:
             VStack(alignment: .leading, spacing: 10) {
+                if let url = ClipPreviewProvider.imageFileURL(for: item), let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 ForEach(item.fileURLs, id: \.self) { value in
                     let url = URL(string: value)
                     HStack(alignment: .top, spacing: 9) {
@@ -70,6 +83,17 @@ struct ClipPreviewView: View {
             }
         case .text, .richText, .link:
             if let text = item.text, !text.isEmpty {
+                if let image = store.linkPreviews.image(for: item) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                if let title = store.linkPreviews.preview(for: item)?.title {
+                    Text(title).font(.title3.weight(.semibold)).textSelection(.enabled)
+                }
                 Text(text)
                     .font(.system(size: 14))
                     .textSelection(.enabled)

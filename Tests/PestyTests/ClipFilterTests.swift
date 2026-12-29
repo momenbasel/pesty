@@ -83,7 +83,7 @@ final class ClipFilterTests: XCTestCase {
     }
 
     func testNextTypeFilterWalksAllAvailableTypesThenWraps() {
-        let available: [ClipType] = [.text, .image, .file]
+        let available: [ClipKind] = [.text, .image, .file]
         XCTAssertEqual(ClipFilter.nextTypeFilter(after: nil, available: available), .text)
         XCTAssertEqual(ClipFilter.nextTypeFilter(after: .text, available: available), .image)
         XCTAssertEqual(ClipFilter.nextTypeFilter(after: .image, available: available), .file)

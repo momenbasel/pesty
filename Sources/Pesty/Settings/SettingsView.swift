@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import Combine
@@ -40,6 +41,17 @@ private struct PrivacySettings: View {
                 Button { chooseApps() } label: {
                     Label("Add App…", systemImage: "plus")
                 }
+            }
+
+            Section("Images and Links") {
+                Toggle("Search text in images", isOn: $settings.searchImageText)
+                Text("Text is recognized on this Mac and never leaves it. Turning this off deletes the recognized text.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Show link previews", isOn: $settings.showLinkPreviews)
+                Text("Loads the title and picture of copied links from the internet when their card is on screen, so those websites can see your request. Links that look private, such as sign-in links and local addresses, are never opened. Turning this off deletes the previews.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -137,6 +149,7 @@ private struct GeneralSettings: View {
                 Toggle("Play sound on paste", isOn: $settings.playSound)
                 Toggle("Play sound when copying from Pesty", isOn: $settings.playSoundOnCopy)
                 Toggle("Hide Pesty when clicking outside", isOn: $settings.hideOnClickOutside)
+                Toggle("Show the Paste Bar over the Dock", isOn: $settings.coverDock)
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
                 Toggle("Show Pesty in the menu bar", isOn: $settings.showMenuBarIcon)
                 VStack(alignment: .leading) {
@@ -197,28 +210,15 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
 
-            #if MAS
-            Section("Sync") {
-                Toggle("Sync history with iCloud", isOn: Binding(
-                    get: { settings.cloudKitSync },
-                    set: { on in
-                        settings.cloudKitSync = on
-                        if on { CloudSyncService.shared.enable() } else { CloudSyncService.shared.stop() }
-                    }))
-                Text(CloudSyncService.shared.status)
-                    .font(.caption).foregroundStyle(.secondary)
+            if CloudSyncService.available {
+                Section("Sync") {
+                    Toggle("Sync history with iCloud", isOn: Binding(
+                        get: { settings.cloudKitSync },
+                        set: { AppController.shared.setCloudSync($0) }))
+                    Text(CloudSyncService.shared.status)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            #else
-            Section("Sync") {
-                Toggle("Sync clipboard via iCloud Drive", isOn: Binding(
-                    get: { settings.iCloudSync },
-                    set: { _ in AppController.shared.toggleICloudSync() }))
-                Text(ClipboardStore.shared.iCloudAvailable
-                     ? "Keeps your history and pinboards in sync across your Macs through iCloud Drive."
-                     : "Sign in to iCloud and enable iCloud Drive to use sync.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            #endif
 
             #if !MAS
             Section("Permissions") {

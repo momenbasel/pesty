@@ -208,18 +208,20 @@ final class Settings {
         static let plainTextModifier = "plainTextModifier"
         static let launchAtLogin = "launchAtLogin"
         static let hideOnClickOutside = "hideOnClickOutside"
+        static let coverDock = "coverDock"
         static let pasteDirectly = "pasteDirectly"
         static let playSound = "playSound"
         static let playSoundOnCopy = "playSoundOnCopy"
         static let promoteOnPaste = "promoteOnPaste"
         static let ignoreConcealed = "ignoreConcealed"
         static let deletePermanently = "deletePermanently"
+        static let searchImageText = "searchImageText"
+        static let showLinkPreviews = "showLinkPreviews"
         static let ignoredSourceAppBundleIDs = "ignoredSourceAppBundleIDs"
         static let barHeight = "barHeight"
         static let showBarResizeHandle = "showBarResizeHandle"
         static let showMenuBarIcon = "showMenuBarIcon"
         static let onboarded = "onboarded"
-        static let iCloudSync = "iCloudSync"
         static let cloudKitSync = "cloudKitSync"
         static let clipColorTheme = "clipColorTheme"
         static let clipColorAccentHex = "clipColorAccentHex"
@@ -252,14 +254,17 @@ final class Settings {
         }
     }
 
-    var hotkeyKeyCode: Int {
-        didSet { guard isLoaded else { return }
-            d.set(hotkeyKeyCode, forKey: Keys.hotkeyKeyCode); HotKeyCenter.shared.reload() }
-    }
+    private(set) var hotkeyKeyCode: Int
+    private(set) var hotkeyModifiers: Int
 
-    var hotkeyModifiers: Int {
-        didSet { guard isLoaded else { return }
-            d.set(hotkeyModifiers, forKey: Keys.hotkeyModifiers); HotKeyCenter.shared.reload() }
+    func setHotkey(keyCode: Int, modifiers: Int) -> Bool {
+        guard let code = UInt32(exactly: keyCode), let flags = UInt32(exactly: modifiers),
+              HotKeyCenter.shared.update(.init(keyCode: code, modifiers: flags)) else { return false }
+        hotkeyKeyCode = keyCode
+        hotkeyModifiers = modifiers
+        d.set(keyCode, forKey: Keys.hotkeyKeyCode)
+        d.set(modifiers, forKey: Keys.hotkeyModifiers)
+        return true
     }
 
     var quickPasteModifier: Int {
@@ -281,6 +286,12 @@ final class Settings {
     var launchAtLogin: Bool {
         didSet { guard isLoaded else { return }
             d.set(launchAtLogin, forKey: Keys.launchAtLogin); LaunchAtLogin.set(enabled: launchAtLogin) }
+    }
+
+    /// Docks the bar to the bottom edge of the screen, over the Dock, the way
+    /// Paste does. Off keeps the bar above the Dock (the visible frame).
+    var coverDock: Bool {
+        didSet { guard isLoaded else { return }; d.set(coverDock, forKey: Keys.coverDock) }
     }
 
     var hideOnClickOutside: Bool {
@@ -315,6 +326,25 @@ final class Settings {
     /// Command-Z for five minutes.
     var deletePermanently: Bool {
         didSet { guard isLoaded else { return }; d.set(deletePermanently, forKey: Keys.deletePermanently) }
+    }
+
+    /// Reads the text in image clips, on this Mac, so search finds it.
+    var searchImageText: Bool {
+        didSet {
+            guard isLoaded else { return }
+            d.set(searchImageText, forKey: Keys.searchImageText)
+            ClipboardStore.shared.updateDerivedContent()
+        }
+    }
+
+    /// Fetches titles and pictures for copied links. Off by default: it is the
+    /// only thing that makes Pesty contact other servers.
+    var showLinkPreviews: Bool {
+        didSet {
+            guard isLoaded else { return }
+            d.set(showLinkPreviews, forKey: Keys.showLinkPreviews)
+            ClipboardStore.shared.updateDerivedContent()
+        }
     }
 
     /// Applications whose copied content should never be recorded in history.
@@ -352,10 +382,6 @@ final class Settings {
         didSet { guard isLoaded else { return }; d.set(onboarded, forKey: Keys.onboarded) }
     }
 
-    var iCloudSync: Bool {
-        didSet { guard isLoaded else { return }; d.set(iCloudSync, forKey: Keys.iCloudSync) }
-    }
-
     var cloudKitSync: Bool {
         didSet { guard isLoaded else { return }; d.set(cloudKitSync, forKey: Keys.cloudKitSync) }
     }
@@ -383,6 +409,7 @@ final class Settings {
             Keys.plainTextModifier: shiftKey,
             Keys.launchAtLogin: false,
             Keys.hideOnClickOutside: true,
+            Keys.coverDock: false,
             Keys.pasteDirectly: true,
             Keys.playSound: false,
             // Off by default, matching the paste sound: existing users
@@ -391,13 +418,14 @@ final class Settings {
             Keys.promoteOnPaste: false,
             Keys.ignoreConcealed: true,
             Keys.deletePermanently: false,
+            Keys.searchImageText: true,
+            Keys.showLinkPreviews: false,
             Keys.ignoredSourceAppBundleIDs: [],
             Keys.barHeight: BarResizeGeometry.defaultHeight,
             Keys.showBarResizeHandle: false,
             Keys.showMenuBarIcon: true,
             Keys.onboarded: false,
-            Keys.iCloudSync: false,
-            Keys.cloudKitSync: true,
+            Keys.cloudKitSync: ClipboardStore.isSandboxed,
             Keys.clipColorTheme: ClipColorTheme.default.rawValue,
             Keys.clipColorAccentHex: "#FF5A9F",
             Keys.selectedClipPosition: SelectedClipPosition.center.rawValue
@@ -412,12 +440,15 @@ final class Settings {
         plainTextModifier = d.integer(forKey: Keys.plainTextModifier)
         launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
         hideOnClickOutside = d.bool(forKey: Keys.hideOnClickOutside)
+        coverDock = d.bool(forKey: Keys.coverDock)
         pasteDirectly = d.bool(forKey: Keys.pasteDirectly)
         playSound = d.bool(forKey: Keys.playSound)
         playSoundOnCopy = d.bool(forKey: Keys.playSoundOnCopy)
         promoteOnPaste = d.bool(forKey: Keys.promoteOnPaste)
         ignoreConcealed = d.bool(forKey: Keys.ignoreConcealed)
         deletePermanently = d.bool(forKey: Keys.deletePermanently)
+        searchImageText = d.bool(forKey: Keys.searchImageText)
+        showLinkPreviews = d.bool(forKey: Keys.showLinkPreviews)
         ignoredSourceAppBundleIDs = (d.stringArray(forKey: Keys.ignoredSourceAppBundleIDs) ?? [])
             .filter { !$0.isEmpty }
         let storedBarHeight = d.double(forKey: Keys.barHeight)
@@ -426,7 +457,6 @@ final class Settings {
         showBarResizeHandle = d.bool(forKey: Keys.showBarResizeHandle)
         showMenuBarIcon = d.bool(forKey: Keys.showMenuBarIcon)
         onboarded = d.bool(forKey: Keys.onboarded)
-        iCloudSync = d.bool(forKey: Keys.iCloudSync)
         cloudKitSync = d.bool(forKey: Keys.cloudKitSync)
         clipColorTheme = ClipColorTheme(rawValue: d.integer(forKey: Keys.clipColorTheme)) ?? .default
         clipColorAccentHex = d.string(forKey: Keys.clipColorAccentHex) ?? "#FF5A9F"
@@ -439,6 +469,15 @@ final class Settings {
 
     var hotkeyDisplay: String {
         HotKeyCenter.describe(keyCode: hotkeyKeyCode, modifiers: hotkeyModifiers)
+    }
+
+    func isHotkey(_ event: NSEvent) -> Bool {
+        var modifiers = 0
+        if event.modifierFlags.contains(.command) { modifiers |= cmdKey }
+        if event.modifierFlags.contains(.shift) { modifiers |= shiftKey }
+        if event.modifierFlags.contains(.option) { modifiers |= optionKey }
+        if event.modifierFlags.contains(.control) { modifiers |= controlKey }
+        return Int(event.keyCode) == hotkeyKeyCode && modifiers == hotkeyModifiers
     }
 
     var quickPasteModifierDisplay: String {

@@ -41,6 +41,7 @@ final class CopyToastController {
         panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + 34))
         panel.alphaValue = 0
         panel.level = level
+        panel.rejoinAllSpaces()
         panel.orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { context in

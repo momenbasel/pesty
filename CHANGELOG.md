@@ -4,6 +4,32 @@ All notable changes to Pesty are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Space previews the selected clip above the Paste Bar. The bar keeps the
+  keyboard, so the arrow keys move on and the preview follows.
+- Cards can be dropped on a pinboard's tab to pin them. Tabs can be dragged
+  into a new order, and so can the cards of an unfiltered pinboard.
+- Search finds the text in image clips. It is recognized on this Mac, stored
+  in the local library only, and deleted with the clip or by turning it off.
+- Copy Text from Image in the menu of image cards copies the recognized text as
+  a new clip.
+- Crop & Redact in the menu of image cards lets you black out or pixelate
+  sensitive regions and crop screenshots, either replacing the clip (and
+  clearing the old unredacted file and OCR text) or saving an edited copy.
+- A Branch filter finds Git branch names among the copied texts, also inside Git
+  commands, Git's output and links to a branch.
+- Paste Stack: copy several things, then paste them in order with Command-V.
+  Start it from the bar, the menu bar, or with Command-Shift-C in the bar.
+- Link previews with a page's title and picture. Off by default; links that
+  look private and local addresses are never opened.
+- German.
+
+### Fixed
+- The Paste Bar opens over full-screen apps again. After a while it could stay
+  tied to a single desktop, so the shortcut seemed to do nothing.
+
 ## [1.4.0] - 2026-11-19
 
 ### Added

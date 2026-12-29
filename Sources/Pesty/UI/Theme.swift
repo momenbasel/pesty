@@ -51,7 +51,8 @@ extension Date {
         case ..<604_800:  return String(localized: "\(Int(secs / 86_400))d")
         default:
             let f = DateFormatter()
-            f.dateFormat = "MMM d"
+            // Day and month in the order the language puts them.
+            f.setLocalizedDateFormatFromTemplate("MMMd")
             return f.string(from: self)
         }
     }

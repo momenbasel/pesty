@@ -1,12 +1,11 @@
-#if MAS
+import Security
 import AppKit
 import CloudKit
 import CryptoKit
 import Observation
 
-/// CloudKit sync for the Mac App Store build. Bridges ClipboardStore to the
-/// private database via CKSyncEngine (contract: docs/SYNC_DESIGN.md in the
-/// iOS repo). Direct-download builds keep the iCloud Drive file sync instead.
+/// CKSyncEngine is the only sync path. Local builds without the signed
+/// container entitlement must never attempt to create a CKContainer.
 @Observable
 @MainActor
 final class CloudSyncService {
@@ -22,8 +21,14 @@ final class CloudSyncService {
     /// Suppresses the save-notification diff while a remote batch is applied.
     @ObservationIgnored private var isApplyingRemote = false
 
-    private var stateURL: URL { ClipboardStore.localBase.appendingPathComponent("cksync-state.json") }
-    private var shadowURL: URL { ClipboardStore.localBase.appendingPathComponent("cksync-shadow.json") }
+    static let available: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let ids = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-identifiers" as CFString, nil) as? [String],
+              let services = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-services" as CFString, nil) as? [String]
+        else { return false }
+        return ids.contains(CKSchema.containerID) && services.contains("CloudKit")
+    }()
+
     private var systemFieldsDir: URL { ClipboardStore.localBase.appendingPathComponent("ck-system-fields", isDirectory: true) }
 
     private init() {}
@@ -31,10 +36,9 @@ final class CloudSyncService {
     // MARK: Lifecycle
 
     func start() {
-        guard engine == nil else { return }
+        guard Self.available, engine == nil, store.database != nil else { return }
+        NSApplication.shared.registerForRemoteNotifications()
         CKSchema.purgeTempAssets()
-        try? FileManager.default.createDirectory(at: systemFieldsDir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
         shadow = loadShadow()
         let state = loadState()
         let config = CKSyncEngine.Configuration(
@@ -64,7 +68,7 @@ final class CloudSyncService {
     /// diff re-uploads every local item (Amendment 7 full reconcile).
     func enable() {
         shadow = [:]
-        try? FileManager.default.removeItem(at: shadowURL)
+        clearMetadata("cksync-shadow")
         if engine == nil { start() } else { diffAndEnqueue() }
     }
 
@@ -74,8 +78,9 @@ final class CloudSyncService {
         removeObservers()
         engine = nil
         shadow = [:]
-        try? FileManager.default.removeItem(at: shadowURL)
-        try? FileManager.default.removeItem(at: stateURL)
+        clearMetadata("cksync-shadow")
+        clearMetadata("cksync-state")
+        try? store.database?.clearRecordFields()
         try? FileManager.default.removeItem(at: systemFieldsDir)
         Settings.shared.cloudKitSync = false
         status = String(localized: "iCloud account changed - re-enable sync in Settings")
@@ -280,9 +285,8 @@ final class CloudSyncService {
         guard let engine else { return }
         shadow.removeAll()
         saveShadow()
+        try? store.database?.clearRecordFields()
         try? FileManager.default.removeItem(at: systemFieldsDir)
-        try? FileManager.default.createDirectory(at: systemFieldsDir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
         engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CKSchema.zoneID))])
         diffAndEnqueue()
     }
@@ -326,47 +330,53 @@ final class CloudSyncService {
 
     // MARK: Persistence
 
+    private func clearMetadata(_ key: String) {
+        try? store.database?.setMetadata(nil, for: key)
+        try? FileManager.default.removeItem(at: ClipboardStore.localBase.appendingPathComponent(key + ".json"))
+    }
+
     private func loadState() -> CKSyncEngine.State.Serialization? {
-        guard let data = try? Data(contentsOf: stateURL) else { return nil }
-        return try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: data)
+        try? store.database?.syncValue(CKSyncEngine.State.Serialization.self, key: "cksync-state")
     }
 
     private func saveState(_ state: CKSyncEngine.State.Serialization) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: stateURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateURL.path)
+        do { try store.database?.setMetadata(PropertyListEncoder().encode(state), for: "cksync-state") }
+        catch { status = error.localizedDescription }
     }
 
     private func loadShadow() -> [String: String] {
-        guard let data = try? Data(contentsOf: shadowURL) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+        (try? store.database?.syncValue([String: String].self, key: "cksync-shadow")) ?? [:]
     }
 
     private func saveShadow() {
-        guard let data = try? JSONEncoder().encode(shadow) else { return }
-        try? data.write(to: shadowURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: shadowURL.path)
+        do { try store.database?.setMetadata(PropertyListEncoder().encode(shadow), for: "cksync-shadow") }
+        catch { status = error.localizedDescription }
     }
 
-    private func systemFieldsURL(_ name: String) -> URL {
-        systemFieldsDir.appendingPathComponent(name).appendingPathExtension("ckrecord")
+    private func legacyFields(_ name: String) -> URL? {
+        guard name == (name as NSString).lastPathComponent else { return nil }
+        return systemFieldsDir.appendingPathComponent(name).appendingPathExtension("ckrecord")
     }
 
     private func saveSystemFields(_ record: CKRecord) {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
-        let url = systemFieldsURL(record.recordID.recordName)
-        try? coder.encodedData.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let name = record.recordID.recordName
+        guard let database = store.database else { return }
+        do {
+            try database.setMetadata(coder.encodedData, for: "record:" + name)
+            if let url = legacyFields(name) { try? FileManager.default.removeItem(at: url) }
+        } catch { status = error.localizedDescription }
     }
 
     private func removeSystemFields(_ name: String) {
-        try? FileManager.default.removeItem(at: systemFieldsURL(name))
+        try? store.database?.setMetadata(nil, for: "record:" + name)
+        if let url = legacyFields(name) { try? FileManager.default.removeItem(at: url) }
     }
 
     private func baseRecord(name: String, type: String) -> CKRecord {
-        if let data = try? Data(contentsOf: systemFieldsURL(name)),
+        if let data = (try? store.database?.recordFields(name)) ?? legacyFields(name).flatMap({ try? Data(contentsOf: $0) }),
            let coder = try? NSKeyedUnarchiver(forReadingFrom: data) {
             coder.requiresSecureCoding = true
             if let record = CKRecord(coder: coder), record.recordType == type {
@@ -458,4 +468,3 @@ extension CloudSyncService: CKSyncEngineDelegate {
         }
     }
 }
-#endif

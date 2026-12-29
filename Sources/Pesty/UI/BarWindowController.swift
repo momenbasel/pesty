@@ -147,11 +147,31 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
         body()
     }
 
+    /// The screen's area from its bottom edge up to the menu bar, so the bar
+    /// starts at the bottom of the display and covers the Dock wherever the
+    /// Dock sits (a side Dock keeps its width out of nothing: only the bottom
+    /// edge and the menu bar are taken from the screen frame).
+    static func overDockFrame(of screen: NSScreen) -> NSRect {
+        let full = screen.frame
+        let visible = screen.visibleFrame
+        return NSRect(x: full.minX, y: full.minY,
+                      width: full.width, height: visible.maxY - full.minY)
+    }
+
+    /// The Dock draws at kCGDockWindowLevel, above modal panels, so the bar
+    /// needs a level one step higher to stay on top of it.
+    static func overDockLevel(above base: NSWindow.Level) -> NSWindow.Level {
+        let dock = Int(CGWindowLevelForKey(.dockWindow))
+        return NSWindow.Level(rawValue: max(base.rawValue, dock + 1))
+    }
+
     func show() {
         guard let panel = window else { return }
         guard let screen = Self.targetScreen() else { return }
-        panel.level = Settings.shared.hideOnClickOutside ? .modalPanel : .floating
-        let vf = screen.visibleFrame
+        let coverDock = Settings.shared.coverDock
+        let baseLevel: NSWindow.Level = Settings.shared.hideOnClickOutside ? .modalPanel : .floating
+        panel.level = coverDock ? Self.overDockLevel(above: baseLevel) : baseLevel
+        let vf = coverDock ? Self.overDockFrame(of: screen) : screen.visibleFrame
         let onScreen = BarResizeGeometry.panelFrame(
             for: Settings.shared.barHeight,
             in: vf
@@ -177,7 +197,9 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
         let token = beginTransition()
         phase = .showing(token)
 
-        NSApp.activate(ignoringOtherApps: true)
+        // No NSApp.activate: activating Pesty makes macOS jump to the Space holding
+        // its Settings or Preview window. The non-activating panel takes key on its own.
+        panel.rejoinAllSpaces()
         panel.makeKeyAndOrderFront(nil)
         // The first time a panel becomes key, AppKit hands first responder to
         // its only key view: the search field. The bar always opens on the
@@ -218,6 +240,7 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func hide() {
+        AppController.shared.closeQuickPreview()
         guard let panel = window, let content = panel.contentView else { return }
         guard isPresented else { return }
         cancelBarResize()
@@ -246,6 +269,7 @@ final class BarWindowController: NSWindowController, NSWindowDelegate {
     /// Used after sleep or a display change, where an in-flight transition can be
     /// left stranded on a screen that no longer exists.
     func forceHide() {
+        AppController.shared.closeQuickPreview()
         resizeSession = nil
         _ = beginTransition()
         phase = .hidden

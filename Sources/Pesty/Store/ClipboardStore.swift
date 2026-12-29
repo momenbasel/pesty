@@ -48,7 +48,7 @@ final class ClipboardStore {
     /// The content-type narrowing applied on top of the current source, or nil
     /// for every type. Like the search query it lives for one presentation of
     /// the bar: opening the strip always starts unfiltered.
-    var typeFilter: ClipType? {
+    var typeFilter: ClipKind? {
         didSet {
             guard typeFilter != oldValue else { return }
             clearMultiSelection()
@@ -75,13 +75,12 @@ final class ClipboardStore {
         set { Settings.shared.historyLimit = newValue; trimHistory() }
     }
 
-    private var storeURL: URL
-    private var imagesDir: URL
-    private var baseDir: URL
+    @ObservationIgnored private(set) var database: SwiftDataStore?
+    let imageText: ImageTextIndex
+    let linkPreviews: LinkPreviewStore
+    private let imagesDir: URL
+    private let baseDir: URL
     private var saveWorkItem: DispatchWorkItem?
-
-    private var fileWatch: DispatchSourceFileSystemObject?
-    private var ignoreWatchUntil: Date = .distantPast
 
     static var localBase: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -92,37 +91,99 @@ final class ClipboardStore {
         ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
     }
 
-    static var iCloudBase: URL? {
-        guard !isSandboxed else { return nil }
-        let p = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: p.path) else { return nil }
-        return p.appendingPathComponent("Pesty", isDirectory: true)
-    }
-
-    var iCloudAvailable: Bool { ClipboardStore.iCloudBase != nil }
-
-    /// The on-disk store root (history JSON plus saved images), exposed so
+    /// The on-disk store root (history database plus saved images), exposed so
     /// Settings can report how much space history actually uses.
     var dataDirectory: URL { baseDir }
 
     init(baseDirectory: URL? = nil) {
-        let base = baseDirectory
-            ?? (Settings.shared.iCloudSync ? ClipboardStore.iCloudBase : nil)
-            ?? ClipboardStore.localBase
+        let base = baseDirectory ?? Self.localBase
         baseDir = base
         imagesDir = base.appendingPathComponent("images", isDirectory: true)
-        storeURL = base.appendingPathComponent("store.json")
-        prepareDirectories()
-        load()
-        if baseDirectory == nil && Settings.shared.iCloudSync { startWatching() }
+        var library: SwiftDataStore?
+        var failure: Error?
+        let importDrive = baseDirectory == nil && !Self.isSandboxed
+            && UserDefaults.standard.bool(forKey: "iCloudSync")
+        let drive = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Pesty")
+        Self.prepareDirectories(base: base, images: imagesDir)
+        do {
+            library = try SwiftDataStore(url: base.appendingPathComponent("library.sqlite"),
+                                         previousDrive: importDrive ? drive : nil)
+        } catch { failure = error }
+
+        func load<T: Codable>(_ type: T.Type, _ key: String) -> T? {
+            (try? library?.syncValue(type, key: key)) ?? nil
+        }
+        func save<T: Codable>(_ value: T, _ key: String) {
+            try? library?.setMetadata(PropertyListEncoder().encode(value), for: key)
+        }
+        imageText = ImageTextIndex(texts: load([String: String].self, ImageTextIndex.metadataKey) ?? [:],
+                                   persist: { save($0, ImageTextIndex.metadataKey) })
+        linkPreviews = LinkPreviewStore(directory: base.appendingPathComponent("link-previews", isDirectory: true),
+                                        previews: load([String: LinkPreview].self, LinkPreviewStore.metadataKey) ?? [:],
+                                        persist: { save($0, LinkPreviewStore.metadataKey) })
+
+        if let library {
+            database = library
+            history = library.snapshot.history
+            pinboards = library.snapshot.pinboards
+            selectFirst()
+            if importDrive { UserDefaults.standard.removeObject(forKey: "iCloudSync") }
+        } else if let failure {
+            NSApp?.presentError(failure)
+        }
     }
 
-    private func prepareDirectories() {
+    private static func prepareDirectories(base: URL, images: URL) {
         let fm = FileManager.default
-        try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true,
+        try? fm.createDirectory(at: images, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
-        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: baseDir.path)
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base.path)
+    }
+
+    // MARK: - Derived content
+
+    /// Applies the settings for image text and link previews. Only the running
+    /// app calls this, so a store opened by a test does no background work.
+    func updateDerivedContent() {
+        if Settings.shared.searchImageText { imageText.start() } else { imageText.stopAndClear() }
+        if Settings.shared.showLinkPreviews { linkPreviews.enable() } else { linkPreviews.disableAndClear() }
+        refreshDerivedContent()
+    }
+
+    /// Reads images that have not been read yet and forgets what belongs to
+    /// deleted clips. Only pictures in Pesty's own folder are queued here; a
+    /// copied image file is read when it is copied or its card is shown, so
+    /// starting Pesty never makes macOS ask for access to a folder.
+    private func refreshDerivedContent() {
+        // Clips waiting for Undo are left out: nothing about a deleted clip
+        // stays on disk, and one that comes back is simply read again.
+        let clips = history + pinboards.flatMap(\.items)
+        imageText.retain(Set(clips.compactMap(ImageTextIndex.key(for:))))
+        linkPreviews.retain(Set(clips.compactMap(LinkPreviewStore.key(for:))))
+        for item in clips where item.type == .image { readText(in: item) }
+    }
+
+    func readText(in item: ClipItem) {
+        imageText.enqueue(item, url: pictureURL(for: item))
+    }
+
+    /// The text in the pictures of these clips, one after another. Nil when
+    /// none of them can be read, empty when there is no text in them.
+    func textInPictures(of items: [ClipItem]) async -> String? {
+        var texts: [String] = []
+        for item in items {
+            if let text = await imageText.text(for: item, url: pictureURL(for: item)) { texts.append(text) }
+        }
+        return texts.isEmpty ? nil : texts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    func pictureURL(for item: ClipItem) -> URL? {
+        item.type == .image ? imageURL(for: item) : ClipPreviewProvider.imageFileURL(for: item)
+    }
+
+    private func derivedSearchText(for item: ClipItem) -> String? {
+        item.type == .link ? linkPreviews.preview(for: item)?.title?.lowercased() : imageText.searchText(for: item)
     }
 
     /// The clips of the collection currently on screen, before any narrowing.
@@ -137,13 +198,14 @@ final class ClipboardStore {
 
     /// How many clips of each content type the current collection holds. The
     /// filter chips use this to stay off types that have nothing to show.
-    var typeCounts: [ClipType: Int] { ClipFilter.typeCounts(in: sourceItems) }
+    var typeCounts: [ClipKind: Int] { ClipFilter.typeCounts(in: sourceItems) }
 
     /// Types present in the current collection, in canonical order.
-    var availableTypes: [ClipType] { ClipFilter.availableTypes(in: sourceItems) }
+    var availableTypes: [ClipKind] { ClipFilter.availableTypes(in: sourceItems) }
 
     var visibleItems: [ClipItem] {
-        ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems)
+        ClipFilter.applying(type: typeFilter, searchText: searchText, to: sourceItems,
+                            extraText: derivedSearchText(for:))
     }
 
     var selectedItem: ClipItem? {
@@ -278,9 +340,7 @@ final class ClipboardStore {
     private func markRetentionPruned(_ items: [ClipItem]) {
         let names = items.map { $0.id.uuidString }
         retentionPrunedRecordNames.formUnion(names)
-        #if MAS
-        CloudSyncService.shared.retainRemoteRecords(named: names)
-        #endif
+        if CloudSyncService.available { CloudSyncService.shared.retainRemoteRecords(named: names) }
     }
 
     /// Deletes a clip from the collection currently on screen only. A Pinboard
@@ -444,6 +504,39 @@ final class ClipboardStore {
         scheduleSave()
     }
 
+    /// Moves a pinboard to where another one is, which then makes room: tabs
+    /// dragged to the right end up behind the target, to the left before it.
+    func movePinboard(_ id: UUID, toPlaceOf targetID: UUID) {
+        guard id != targetID,
+              let from = pinboards.firstIndex(where: { $0.id == id }),
+              let to = pinboards.firstIndex(where: { $0.id == targetID }) else { return }
+        pinboards.insert(pinboards.remove(at: from), at: to)
+        scheduleSave()
+    }
+
+    /// History is ordered by time, and a filtered strip does not show where a
+    /// clip really sits, so cards can only be sorted in a whole pinboard.
+    var canReorderClips: Bool {
+        guard case .pinboard = source else { return false }
+        return typeFilter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Moves clips of the pinboard on screen in front of the card now at
+    /// `index`, keeping their order.
+    func moveClips(_ ids: Set<UUID>, to index: Int) {
+        guard canReorderClips, case .pinboard(let boardID) = source,
+              let b = pinboards.firstIndex(where: { $0.id == boardID }) else { return }
+        let items = pinboards[b].items
+        let moved = items.filter { ids.contains($0.id) }
+        guard !moved.isEmpty else { return }
+        let index = min(max(index, 0), items.count)
+        var result = items.filter { !ids.contains($0.id) }
+        result.insert(contentsOf: moved, at: items[..<index].filter { !ids.contains($0.id) }.count)
+        guard result != items else { return }
+        pinboards[b].items = result
+        scheduleSave()
+    }
+
     func setPinboardColor(_ id: UUID, to color: PinboardColor) {
         guard let i = pinboards.firstIndex(where: { $0.id == id }),
               pinboards[i].colorHex != color.rawValue else { return }
@@ -469,11 +562,14 @@ final class ClipboardStore {
         return .removed
     }
 
-    func saveToPinboard(_ item: ClipItem, boardID: UUID) {
-        guard let i = pinboards.firstIndex(where: { $0.id == boardID }) else { return }
-        if pinboards[i].items.contains(where: { $0.sameContent(as: item) }) { return }
+    /// False when the pinboard already holds the same content.
+    @discardableResult
+    func saveToPinboard(_ item: ClipItem, boardID: UUID) -> Bool {
+        guard let i = pinboards.firstIndex(where: { $0.id == boardID }),
+              !pinboards[i].items.contains(where: { $0.sameContent(as: item) }) else { return false }
         pinboards[i].items.insert(independentCopy(of: item, createdAt: item.createdAt), at: 0)
         scheduleSave()
+        return true
     }
 
     /// A copy with its own UUID and its own image file, so no two containers
@@ -532,33 +628,127 @@ final class ClipboardStore {
         }
     }
 
+    @discardableResult
+    func updateImageContent(_ pngData: Data, for item: ClipItem) -> Bool {
+        guard ClipPreviewProvider.showsImage(item), !pngData.isEmpty else { return false }
+        let hash = ImageRedactor.sha256Hex(pngData)
+        if item.type == .image, item.imageHash == hash { return false }
+        guard let fileName = storeImageData(pngData) else { return false }
+
+        let changed = updateContent(of: item) { existing in
+            var updated = existing
+            updated.type = .image
+            updated.text = nil
+            updated.rtfData = nil
+            updated.htmlData = nil
+            updated.fileURLs = []
+            updated.colorHex = nil
+            updated.imageFileName = fileName
+            updated.imageHash = hash
+            return updated
+        }
+        if changed {
+            // Immediately forget the unredacted image's OCR text and queue the
+            // edited image so redacted secrets stop matching search at once.
+            refreshDerivedContent()
+        } else {
+            try? FileManager.default.removeItem(at: imagesDir.appendingPathComponent(fileName))
+        }
+        return changed
+    }
+
+    @discardableResult
+    func saveEditedImageCopy(_ pngData: Data, from original: ClipItem) -> ClipItem? {
+        guard ClipPreviewProvider.showsImage(original), !pngData.isEmpty else { return nil }
+        let hash = ImageRedactor.sha256Hex(pngData)
+        guard let fileName = storeImageData(pngData) else { return nil }
+        let copy = ClipItem(
+            type: .image,
+            imageFileName: fileName,
+            imageHash: hash,
+            sourceBundleID: original.sourceBundleID,
+            sourceAppName: original.sourceAppName,
+            customTitle: original.customTitle
+        )
+
+        if let b = pinboards.firstIndex(where: { $0.items.contains(where: { $0.id == original.id }) }),
+           let i = pinboards[b].items.firstIndex(where: { $0.id == original.id }) {
+            if let existing = pinboards[b].items.first(where: { $0.sameContent(as: copy) }) {
+                deleteImageFile(copy)
+                if source == .pinboard(pinboards[b].id), visibleItems.contains(where: { $0.id == existing.id }) {
+                    selectedID = existing.id
+                    selectionAnchorID = existing.id
+                }
+                return existing
+            }
+            pinboards[b].items.insert(copy, at: i)
+            if source == .pinboard(pinboards[b].id), visibleItems.contains(where: { $0.id == copy.id }) {
+                selectedID = copy.id
+                selectionAnchorID = copy.id
+            }
+            refreshDerivedContent()
+            scheduleSave()
+            return copy
+        }
+
+        if let existingIdx = history.firstIndex(where: { $0.sameContent(as: copy) }) {
+            deleteImageFile(copy)
+            var existing = history.remove(at: existingIdx)
+            existing.createdAt = copy.createdAt
+            history.insert(existing, at: 0)
+            if source == .history, visibleItems.contains(where: { $0.id == existing.id }) {
+                selectedID = existing.id
+                selectionAnchorID = existing.id
+            }
+            refreshDerivedContent()
+            scheduleSave()
+            return existing
+        }
+
+        history.insert(copy, at: 0)
+        trimHistory()
+        if source == .history, visibleItems.contains(where: { $0.id == copy.id }) {
+            selectedID = copy.id
+            selectionAnchorID = copy.id
+        }
+        refreshDerivedContent()
+        scheduleSave()
+        return copy
+    }
+
     private func updateContent(of item: ClipItem, transform: (ClipItem) -> ClipItem) -> Bool {
         var changed = false
+        var replaced: [ClipItem] = []
         let now = Date()
 
         if let i = history.firstIndex(where: { $0.id == item.id }) {
-            var updated = transform(history[i])
-            if updated != history[i] {
+            let old = history[i]
+            var updated = transform(old)
+            if updated != old {
                 updated.createdAt = now
                 history.remove(at: i)
                 removeContentDuplicates(of: updated, in: &history)
                 history.insert(updated, at: 0)
+                replaced.append(old)
                 changed = true
             }
         }
 
         for b in pinboards.indices {
             guard let i = pinboards[b].items.firstIndex(where: { $0.id == item.id }) else { continue }
-            var updated = transform(pinboards[b].items[i])
-            if updated != pinboards[b].items[i] {
+            let old = pinboards[b].items[i]
+            var updated = transform(old)
+            if updated != old {
                 updated.createdAt = now
                 pinboards[b].items[i] = updated
                 removeContentDuplicates(of: updated, in: &pinboards[b].items)
+                replaced.append(old)
                 changed = true
             }
         }
 
         guard changed else { return false }
+        for old in replaced { deleteImageFile(old) }
         retentionPrunedRecordNames.remove(item.id.uuidString)
         if selectedItem == nil { selectFirst() }
         reconcileMultiSelection()
@@ -771,19 +961,6 @@ final class ClipboardStore {
         if let url = imageURL(for: item) { try? FileManager.default.removeItem(at: url) }
     }
 
-    private struct Snapshot: Codable {
-        var history: [ClipItem]
-        var pinboards: [Pinboard]
-    }
-
-    private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
-        history = snap.history
-        pinboards = snap.pinboards
-        selectFirst()
-    }
-
     private func scheduleSave() {
         saveWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }
@@ -792,11 +969,10 @@ final class ClipboardStore {
     }
 
     func saveNow() {
-        let snap = Snapshot(history: history, pinboards: pinboards)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
-        ignoreWatchUntil = Date().addingTimeInterval(1.5)
-        try? data.write(to: storeURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
+        guard let database else { return }
+        do { try database.save(.init(history: history, pinboards: pinboards)) }
+        catch { NSApp?.presentError(error); return }
+        refreshDerivedContent()
         NotificationCenter.default.post(name: .pestyStoreDidSave, object: nil)
     }
 
@@ -920,39 +1096,6 @@ final class ClipboardStore {
         items.insert(item, at: idx)
     }
 
-    func setICloudSync(_ enabled: Bool) {
-        stopWatching()
-        let target = (enabled ? ClipboardStore.iCloudBase : ClipboardStore.localBase) ?? ClipboardStore.localBase
-        let newImages = target.appendingPathComponent("images", isDirectory: true)
-        let newStore = target.appendingPathComponent("store.json")
-        let fm = FileManager.default
-        try? fm.createDirectory(at: newImages, withIntermediateDirectories: true,
-                                attributes: [.posixPermissions: 0o700])
-
-        if fm.fileExists(atPath: newStore.path),
-           let data = try? Data(contentsOf: newStore),
-           let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            copyImages(from: imagesDir, to: newImages)
-            baseDir = target; imagesDir = newImages; storeURL = newStore
-            mergeExternal(snap)
-        } else {
-            copyImages(from: imagesDir, to: newImages)
-            baseDir = target; imagesDir = newImages; storeURL = newStore
-            saveNow()
-        }
-        prepareDirectories()
-        if enabled { startWatching() }
-    }
-
-    private func copyImages(from src: URL, to dst: URL) {
-        let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) else { return }
-        for f in files where f.pathExtension == "png" {
-            let target = dst.appendingPathComponent(f.lastPathComponent)
-            if !fm.fileExists(atPath: target.path) { try? fm.copyItem(at: f, to: target) }
-        }
-    }
-
     private func contentKey(_ item: ClipItem) -> String {
         switch item.type {
         case .image: return "img:" + (item.imageHash ?? item.imageFileName ?? item.id.uuidString)
@@ -960,58 +1103,5 @@ final class ClipboardStore {
         case .file:  return "file:" + item.fileURLs.joined(separator: "|")
         default:     return "txt:" + (item.text ?? "")
         }
-    }
-
-    private func mergeExternal(_ snap: Snapshot) {
-        let before = history.count
-        var combined = (history + snap.history).sorted { $0.createdAt > $1.createdAt }
-        var seen = Set<String>()
-        var merged: [ClipItem] = []
-        for it in combined where seen.insert(contentKey(it)).inserted { merged.append(it) }
-        history = merged
-        trimHistory()
-
-        var byID: [UUID: Pinboard] = Dictionary(uniqueKeysWithValues: pinboards.map { ($0.id, $0) })
-        for b in snap.pinboards {
-            if var existing = byID[b.id] {
-                for it in b.items where !existing.items.contains(where: { $0.sameContent(as: it) }) {
-                    existing.items.append(it)
-                }
-                byID[b.id] = existing
-            } else {
-                byID[b.id] = b
-            }
-        }
-        pinboards = pinboards.map { byID[$0.id] ?? $0 }
-            + byID.values.filter { b in !pinboards.contains(where: { $0.id == b.id }) }
-
-        combined.removeAll()
-        selectFirst()
-        if history.count != before || !snap.history.isEmpty { saveNow() }
-    }
-
-    private func startWatching() {
-        stopWatching()
-        let fd = open(storeURL.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let src = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
-        src.setEventHandler { [weak self] in
-            guard let self else { return }
-            if Date() < self.ignoreWatchUntil { return }
-            if let data = try? Data(contentsOf: self.storeURL),
-               let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
-                self.mergeExternal(snap)
-            }
-            self.startWatching()
-        }
-        src.setCancelHandler { close(fd) }
-        src.resume()
-        fileWatch = src
-    }
-
-    private func stopWatching() {
-        fileWatch?.cancel()
-        fileWatch = nil
     }
 }

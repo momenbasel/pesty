@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = ClipboardStore.shared
     let monitor = ClipboardMonitor()
     private let copyToast = CopyToastController()
+    private var pictureTextTask: Task<Void, Never>?
 
     private var barController: BarWindowController?
     private var statusItem: NSStatusItem?
@@ -16,9 +17,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var previewWindow: NSWindow?
     private var previewedItemID: UUID?
+    private let quickPreview = QuickPreviewController()
     private var keyMonitor: Any?
     #if !MAS
     private var notedBlockedDirectPaste = false
+    private let stackPanel = PasteStackPanelController()
+    private var pasteObserver: Any?
+    private var stackMenuItem: NSMenuItem?
     #endif
 
     private(set) var previousApp: NSRunningApplication?
@@ -48,7 +53,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self, selector: #selector(screenParametersChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
+        #if !MAS
+        if Settings.shared.pasteDirectly && !AXIsProcessTrusted() {
+            NSLog("Pesty: Direct paste unavailable. Accessibility permission is missing.")
+        }
+        #endif
+        PasteStack.shared.onWrite = { [monitor] change in
+            monitor.suppressUntilChangeCount = change
+            TerminalPasteBridge.shared.clipboardChanged(monitor: monitor)
+        }
+        #if !MAS
+        PasteStack.shared.onActiveChange = { [weak self] in self?.pasteStackChanged(active: $0) }
+        #endif
         monitor.start()
+        store.updateDerivedContent()
 
         HotKeyCenter.shared.onTrigger = { [weak self] in self?.toggleBar() }
         HotKeyCenter.shared.start()
@@ -57,11 +75,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if Settings.shared.launchAtLogin { LaunchAtLogin.set(enabled: true) }
 
-        #if MAS
-        // CKSyncEngine handles the push payloads itself; the app only registers.
-        NSApplication.shared.registerForRemoteNotifications()
-        if Settings.shared.cloudKitSync { CloudSyncService.shared.start() }
-        #endif
+        if CloudSyncService.available && Settings.shared.cloudKitSync {
+            CloudSyncService.shared.start()
+        }
 
         if CommandLine.arguments.contains("--demo") {
             store.seedDemo()
@@ -84,11 +100,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if app.bundleIdentifier != Bundle.main.bundleIdentifier {
             lastActiveApp = app
         }
+        TerminalPasteBridge.shared.appActivated(app, monitor: monitor)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         store.forgetDeletions()
         store.saveNow()
+        store.imageText.flush()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -176,6 +194,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      action: #selector(menuOpen), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(menuSettings), keyEquivalent: ",").target = self
+        #if !MAS
+        let stack = menu.addItem(withTitle: "", action: #selector(menuToggleStack), keyEquivalent: "")
+        stack.target = self
+        stackMenuItem = stack
+        updateStackMenuItem()
+        #endif
         let pause = menu.addItem(withTitle: String(localized: "Pause Pesty"), action: #selector(menuTogglePause), keyEquivalent: "")
         pause.target = self
         pauseMenuItem = pause
@@ -200,6 +224,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func menuOpen() { showBar() }
     @objc private func menuSettings() { showSettings() }
     @objc private func menuClear() { requestCollectionDeletion(.history) }
+    #if !MAS
+    @objc private func menuToggleStack() { togglePasteStack() }
+    #endif
     @objc private func menuTogglePause() { togglePestyPause() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
     @objc private func menuAbout() { showAbout() }
@@ -228,17 +255,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
     }
 
-    func toggleICloudSync() {
-        let enabling = !Settings.shared.iCloudSync
-        if enabling && !ClipboardStore.shared.iCloudAvailable {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "iCloud Drive Unavailable")
-            alert.informativeText = String(localized: "Sign in to iCloud and enable iCloud Drive in System Settings to sync your clipboard across your Macs.")
-            alert.runModal()
-            return
-        }
-        Settings.shared.iCloudSync = enabling
-        ClipboardStore.shared.setICloudSync(enabling)
+    func setCloudSync(_ enabled: Bool) {
+        guard CloudSyncService.available else { return }
+        Settings.shared.cloudKitSync = enabled
+        if enabled { CloudSyncService.shared.enable() } else { CloudSyncService.shared.stop() }
     }
 
     func beginBarResize(at screenPoint: NSPoint) {
@@ -369,7 +389,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The app that will receive a paste after the floating Pesty panel closes.
-    /// `previousApp` is captured before the panel activates, while
+    /// `previousApp` is captured before the panel opens, while
     /// `lastActiveApp` covers menu-bar and reopen paths where it is unavailable.
     private var pasteTarget: NSRunningApplication? {
         [lastActiveApp, previousApp, NSWorkspace.shared.frontmostApplication]
@@ -383,9 +403,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return app.bundleIdentifier == bundleID
     }
 
-    func pasteItem(_ item: ClipItem, format: PasteFormat = .original) {
+    // A nonactivating panel can still own the keyboard while the destination
+    // app is frontmost. Release it before PasteService schedules Command-V.
+    private func dismissForPaste() -> NSRunningApplication? {
         let target = pasteTarget
-        hideBar()
+        stopKeyMonitor()
+        barController?.forceHide()
+        return target
+    }
+
+    func pasteItem(_ item: ClipItem, format: PasteFormat = .original) {
+        let target = dismissForPaste()
         let previousChange = NSPasteboard.general.changeCount
         PasteService.paste(item, into: target, monitor: monitor, format: format)
         if Settings.shared.promoteOnPaste, NSPasteboard.general.changeCount != previousChange {
@@ -403,8 +431,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let steps = ClipComposer.steps(for: items, format: format)
         guard !steps.isEmpty else { return }
-        let target = pasteTarget
-        hideBar()
+        let target = dismissForPaste()
         let previousChange = NSPasteboard.general.changeCount
         PasteService.paste(steps, into: target, monitor: monitor)
         if Settings.shared.promoteOnPaste, NSPasteboard.general.changeCount != previousChange {
@@ -473,6 +500,111 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hideBar()
     }
 
+    /// Copies the text in a picture, or in all pictures of the selection, as a
+    /// new text clip. Vision can need half a minute for its first picture, so
+    /// the bar closes and the toast says what is going on.
+    func copyTextInPictures(containing item: ClipItem) {
+        let pictures = selection(containing: item).filter(ClipPreviewProvider.showsImage)
+        guard let first = pictures.first else { return }
+        hideBar()
+        if !pictures.allSatisfy(store.imageText.hasRead) {
+            copyToast.show(message: String(localized: "Reading Text…"), symbol: "text.viewfinder", linger: 90)
+        }
+        let change = NSPasteboard.general.changeCount
+        pictureTextTask?.cancel()
+        pictureTextTask = Task {
+            let text = await store.textInPictures(of: pictures)
+            guard !Task.isCancelled else { return }
+            guard let text, !text.isEmpty else {
+                copyToast.show(message: text == nil
+                                   ? String(localized: "The image could not be read.")
+                                   : String(localized: "No text found in the image."),
+                               symbol: "exclamationmark.triangle.fill", linger: 2.5)
+                return
+            }
+            let clip = ClipItem(type: .text, text: text,
+                                sourceBundleID: first.sourceBundleID, sourceAppName: first.sourceAppName)
+            guard NSPasteboard.general.changeCount == change else {
+                // Something else was copied while Vision was reading. That is
+                // what the next Command-V should paste, so only file the text.
+                store.addCaptured(clip)
+                copyToast.show(message: String(localized: "Image text added to history"))
+                return
+            }
+            monitor.suppressUntilChangeCount = PasteService.copy(clip)
+            store.addCaptured(clip)
+            copyToast.show(message: String(localized: "Text Copied"))
+            if Settings.shared.playSoundOnCopy { NSSound(named: "Tink")?.play() }
+        }
+    }
+
+    /// Pins clips dropped on a pinboard's tab, keeping their order. The bar may
+    /// be showing something else, so say what happened.
+    func pin(_ items: [ClipItem], to board: Pinboard) {
+        var pinned = 0
+        for item in items.reversed() where store.saveToPinboard(item, boardID: board.id) { pinned += 1 }
+        copyToast.show(message: pinned > 0
+                           ? String(localized: "Pinned to “\(board.name)”")
+                           : String(localized: "Already in “\(board.name)”"),
+                       symbol: pinned > 0 ? "pin.fill" : "checkmark.circle",
+                       level: .popUpMenu)
+    }
+
+    #if !MAS
+    // MARK: Paste Stack
+
+    func togglePasteStack() {
+        if PasteStack.shared.isActive {
+            PasteStack.shared.stop()
+        } else if startPasteStack() {
+            // The next step is copying something in another app.
+            hideBar()
+        }
+    }
+
+    func addToPasteStack(containing item: ClipItem) {
+        guard PasteStack.shared.isActive || startPasteStack() else { return }
+        PasteStack.shared.append(selection(containing: item))
+    }
+
+    /// Seeing Command-V in other apps takes the same permission as sending it.
+    private func startPasteStack() -> Bool {
+        guard AXIsProcessTrusted() else {
+            hideBar()
+            copyToast.show(message: String(localized: "Grant Accessibility in System Settings to use the Paste Stack."),
+                           symbol: "exclamationmark.triangle.fill", linger: 4)
+            PasteService.ensureAccessibility(prompt: true)
+            return false
+        }
+        if monitor.isPaused { togglePestyPause() }
+        PasteStack.shared.start()
+        return true
+    }
+
+    private func pasteStackChanged(active: Bool) {
+        if let pasteObserver { NSEvent.removeMonitor(pasteObserver) }
+        pasteObserver = nil
+        if active {
+            // Observes only; other apps get the event either way. It runs for
+            // as long as the stack is active and looks at nothing but Command-V.
+            pasteObserver = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+                guard !event.isARepeat,
+                      PasteStack.isPaste(characters: event.charactersIgnoringModifiers,
+                                         keyCode: Int(event.keyCode), flags: event.modifierFlags),
+                      !Settings.shared.isHotkey(event) else { return }
+                MainActor.assumeIsolated { PasteStack.shared.pasteObserved() }
+            }
+        }
+        stackPanel.setVisible(active)
+        updateStackMenuItem()
+    }
+
+    private func updateStackMenuItem() {
+        stackMenuItem?.title = PasteStack.shared.isActive
+            ? String(localized: "End Paste Stack") : String(localized: "Start Paste Stack")
+    }
+    #endif
+
     func copySelected() {
         copyItems(store.selectedItems)
     }
@@ -488,6 +620,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func editItem(_ item: ClipItem, launchWritingTools: Bool = false) {
+        closeQuickPreview()
         suppressAutoHide = true
         defer { suppressAutoHide = false }
 
@@ -499,6 +632,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             changed = store.updateTextContent(text, richTextData: richTextData, for: item)
         case let .color(hex):
             changed = store.updateColorContent(hex, for: item)
+        case let .image(pngData, mode):
+            switch mode {
+            case .replace:
+                changed = store.updateImageContent(pngData, for: item)
+            case .copy:
+                if let copy = store.saveEditedImageCopy(pngData, from: item) {
+                    copyToast.show(message: String(localized: "Saved as new clip"),
+                                   symbol: "photo.on.rectangle.angled",
+                                   level: .popUpMenu)
+                    if previewedItemID == item.id { showPreview(for: copy) }
+                }
+                return
+            }
         }
         guard changed, let updated = store.item(withID: item.id) else { return }
         if previewedItemID == item.id { showPreview(for: updated) }
@@ -530,6 +676,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.center()
         previewWindow = window
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Space on the strip opens and closes the preview of the selected clip.
+    func toggleQuickPreview() {
+        if quickPreview.isVisible {
+            quickPreview.close()
+        } else if store.selectedItem != nil, let bar = barController?.window {
+            quickPreview.show(above: bar)
+        }
+    }
+
+    /// Called whenever the bar goes away, by any route.
+    func closeQuickPreview() {
+        quickPreview.close()
     }
 
     func showSharePicker(for item: ClipItem) {
@@ -626,15 +786,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if pendingUndo {
             alert.informativeText += " " + String(localized: "You will also lose Undo for all recent deletions.")
         }
-        #if MAS
-        if Settings.shared.cloudKitSync {
+        if CloudSyncService.available && Settings.shared.cloudKitSync {
             alert.informativeText += " " + String(localized: "This also removes synced items from your other devices.")
         }
-        #else
-        if Settings.shared.iCloudSync {
-            alert.informativeText += " " + String(localized: "This changes the shared iCloud Drive library. Other Macs may sync copies back.")
-        }
-        #endif
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         let remove = alert.addButton(withTitle: action)
         remove.hasDestructiveAction = true
@@ -686,6 +840,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_ANSI_P:
             togglePestyPause()
             return true
+        #if !MAS
+        case kVK_ANSI_C:
+            togglePasteStack()
+            return true
+        #endif
         case kVK_ANSI_F:
             // Quick content-type filter: All -> each type present -> All.
             store.cycleTypeFilter()
@@ -753,8 +912,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         switch code {
+        case kVK_Space where !cmd && !ctrl && !opt && !shift:
+            if !event.isARepeat { toggleQuickPreview() }
+            return nil
         case kVK_Escape:
-            if !store.multiSelectedIDs.isEmpty {
+            if quickPreview.isVisible {
+                quickPreview.close()
+            } else if !store.multiSelectedIDs.isEmpty {
                 store.clearMultiSelection()
             } else if !store.searchText.isEmpty {
                 store.searchText = ""; store.selectFirst()
@@ -764,7 +928,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else { hideBar() }
             return nil
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            pasteSelected(); return nil
+            // Shift-Return pastes as plain text, like Paste.
+            if shift, !cmd, !ctrl, !opt {
+                pasteItems(store.selectedItems, format: .plainText)
+            } else {
+                pasteSelected()
+            }
+            return nil
         case kVK_LeftArrow:
             if cmd { moveBarSection(by: -1) } else { moveBarSelection(by: -1, extending: shift) }
             return nil

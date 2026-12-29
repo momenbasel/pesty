@@ -37,15 +37,21 @@ It is a faithful, native reimplementation of the Paste experience - built in **S
 - **Color-coded cards** - each clip has a header band tinted per source app (consistent per app), with the app icon, type label, when it was copied, a preview, and a footer showing character count and a quick-paste number.
 - **All content types** - plain text, rich text, links, images, files, and colors.
 - **Pinboards** - save clips you reuse into named collections that never expire. New pinboards get distinct colors while available. Right-click a pinboard to change its color.
+- **Drag and drop** - drop cards on a pinboard's tab to pin them, drag tabs into a new order, and sort the cards inside a pinboard.
+- **Space-bar preview** - press space to see the selected clip large; the arrow keys keep moving through the strip.
+- **Paste Stack** - copy several things in a row, then paste them in the same order with `⌘V`. Needs the Accessibility permission; not in the Mac App Store build.
+- **Search inside images** - text in screenshots and other image clips is recognized on your Mac and found by search. Right-click an image and choose **Copy Text from Image** to get the text itself.
+- **Crop & redact images** - right-click any image card (or copied image file) and choose **Crop & Redact…** to black out or pixelate sensitive areas and crop the screenshot before sharing or pasting. Save replaces the clip and scrubs the old OCR text, or save as a new copy; original files on disk stay untouched.
+- **Link previews** - optionally show a link's title and picture on its card. Off by default, because it contacts the linked site.
 - **Card titles** - right-click a clip to rename it. Search by its title and use Reset Title to restore the type label. The copied content stays the same.
 - **History limits** - choose a count or age in Settings, check how many clips would be removed, then select Apply. Forever skips age-based deletion and keeps up to 5,000 history clips.
-- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via iCloud Drive.
+- **iCloud sync** - optionally keep your history and pinboards in sync across your Macs via CloudKit in builds signed with the Pesty iCloud entitlement. Other builds store clips locally.
 - **Instant search** - start typing to filter your whole history.
-- **Quick type filters** - a row of one-click chips under the bar narrows the strip to text, rich text, links, images, files, or colors, and composes with search and pinboards (Finder-copied image files appear under File). `⌘⇧F` cycles them from the keyboard.
+- **Quick type filters** - a row of one-click chips under the bar narrows the strip to text, rich text, links, images, files, or colors, and composes with search and pinboards (Finder-copied image files appear under File). **Branch** finds Git branch names, also inside copied Git commands and links. `⌘⇧F` cycles them from the keyboard.
 - **Keyboard-first** - arrow keys to move, `return` to paste, `⌘1`–`⌘9` to quick-paste, `⌫` or `⌘⌫` to delete, `esc` to close.
 - **Paste directly** - drops the clip into the app you were using, no manual `⌘V` needed.
 - **Privacy-aware** - ignores clips marked concealed by password managers; history stored with `0600` permissions.
-- **English and Simplified Chinese** - follows the system language; pick one for Pesty alone in System Settings > General > Language & Region > Applications.
+- **English, German and Simplified Chinese** - follows the system language; pick one for Pesty alone in System Settings > General > Language & Region > Applications.
 - **Menu-bar app** - runs quietly as a menu-bar item, optional launch at login.
 - **Native & light** - a single universal `.app`, no Electron, no background web stack.
 
@@ -82,6 +88,8 @@ The build is signed with a Developer ID and notarized by Apple, so it opens with
 | `⌘⇧F` (with strip open) | Cycle the clip-type filter through the types present: All → … → All |
 | `←` `→` `↑` `↓` | Move selection |
 | `⇧←` `⇧→` (also `⇧`-click, `⌘`-click) | Extend the selection to several clips |
+| `space` | Preview the selected clip, or close the preview |
+| `⌘⇧C` (with strip open) | Start / end the Paste Stack |
 | `return` | Paste the selection: text clips joined by line breaks, images and mixed selections one clip after another |
 | `⌘C` | Copy the selection |
 | `⌘1`–`⌘9` (configurable) | Quick-paste the Nth clip; add the plain-text modifier (default `⇧`) to paste unformatted |
@@ -148,7 +156,7 @@ Pesty reimplements the parts of Paste people use every day - the slide-up strip,
 
 **Is Pesty a good clipboard manager for Mac?** It keeps a searchable history of everything you copy (text, links, images, files, colors) and pastes it back with a keystroke - with pinboards and a color-coded strip.
 
-**Does it keep my clipboard private?** Yes. Everything stays on your Mac - no servers, no analytics, no network calls - and password-manager clips are ignored.
+**Does it keep my clipboard private?** Yes. Everything stays on your Mac - no servers, no analytics - and password-manager clips are ignored. The exceptions are yours to turn on: iCloud sync, and link previews, which load the title and picture of copied links from their websites.
 
 **What macOS does it need?** macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 

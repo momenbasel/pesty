@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 /// How a clip's content is written to the pasteboard when pasting.
 enum PasteFormat {
@@ -84,8 +85,12 @@ enum PasteService {
             break
         case .file:
             let urls = item.fileURLs.compactMap { URL(string: $0) }
-            if !urls.isEmpty { pasteboard.writeObjects(urls as [NSURL]) }
-            if let t = item.text { pasteboard.setString(t, forType: .string) }
+            if let imageItem = imageFileItem(for: urls) {
+                pasteboard.writeObjects([imageItem])
+            } else {
+                if !urls.isEmpty { pasteboard.writeObjects(urls as [NSURL]) }
+                if let t = item.text { pasteboard.setString(t, forType: .string) }
+            }
         case .color:
             if let hex = item.colorHex, let c = NSColor(hex: hex) {
                 pasteboard.writeObjects([c])
@@ -118,12 +123,36 @@ enum PasteService {
         return pasteboard.changeCount
     }
 
+    /// A copied image file (a Snapzy screenshot, an image copied in Finder)
+    /// arrives as a file URL with the image data beside it, and Pesty files
+    /// it as a file clip. Writing back only the URL and the file name leaves
+    /// apps that read image data, such as Claude Code (`the clipboard as
+    /// «class PNGf»`), with nothing to paste. So one existing image file goes
+    /// back out as one item with the URL, PNG and TIFF data, and its full
+    /// path as text, which terminals paste as a path to the image.
+    static func imageFileItem(for urls: [URL]) -> NSPasteboardItem? {
+        guard urls.count == 1, let url = urls.first, url.isFileURL,
+              let type = UTType(filenameExtension: url.pathExtension),
+              type.conforms(to: .image),
+              let data = try? Data(contentsOf: url),
+              let rep = NSBitmapImageRep(data: data) else { return nil }
+        let png = type.conforms(to: .png) ? data : rep.representation(using: .png, properties: [:])
+        let pbItem = NSPasteboardItem()
+        pbItem.setString(url.absoluteString, forType: .fileURL)
+        if let png { pbItem.setData(png, forType: .png) }
+        if let tiff = rep.tiffRepresentation { pbItem.setData(tiff, forType: .tiff) }
+        pbItem.setString(url.path, forType: .string)
+        return pbItem
+    }
+
     private static func writers(for item: ClipItem) -> [NSPasteboardWriting] {
         switch item.type {
         case .image:
             return ClipboardStore.shared.loadImage(for: item).map { [$0] } ?? []
         case .file:
-            return item.fileURLs.compactMap { URL(string: $0) as NSURL? }
+            let urls = item.fileURLs.compactMap { URL(string: $0) }
+            if let imageItem = imageFileItem(for: urls) { return [imageItem] }
+            return urls.map { $0 as NSURL }
         case .richText:
             if let rtf = item.rtfData,
                let rich = NSAttributedString(rtf: rtf, documentAttributes: nil) {
@@ -135,12 +164,23 @@ enum PasteService {
         }
     }
 
+    /// Terminals paste an image as a path, so give them a file URL before the
+    /// synthetic Command-V. Returns the change count of the final write.
+    private static func bridgedForTerminal(_ change: Int, target: NSRunningApplication?,
+                                           monitor: ClipboardMonitor) -> Int {
+        guard TerminalPasteBridge.isTerminal(target) else { return change }
+        return TerminalPasteBridge.shared.addFileURL(monitor: monitor) ?? change
+    }
+
     static func paste(_ item: ClipItem,
                       into targetApp: NSRunningApplication?,
                       monitor: ClipboardMonitor,
                       format: PasteFormat = .original) {
         sequenceGeneration &+= 1
-        let change = copy(item, format: format)
+        let before = NSPasteboard.general.changeCount
+        let copied = copy(item, format: format)
+        guard copied != before else { return }
+        let change = bridgedForTerminal(copied, target: targetApp, monitor: monitor)
         monitor.suppressUntilChangeCount = change
         if Settings.shared.playSound { NSSound(named: "Pop")?.play() }
 
@@ -150,7 +190,7 @@ enum PasteService {
         // Mac App Store (sandboxed) build: copy the clip and return focus to the
         // app the user came from so they can paste with ⌘V. No Accessibility
         // APIs and no synthetic keystrokes are used.
-        target.activate()
+        if !target.isActive { target.activate() }
         #else
         // Direct-download build: optionally paste straight into the active app by
         // synthesizing ⌘V. This requires the user's Accessibility grant.
@@ -159,8 +199,12 @@ enum PasteService {
             AppController.shared.noteBlockedDirectPaste()
             return
         }
-        target.activate()
-        waitForFrontmost(target, attempts: 20) { sendCommandV() }
+        if !target.isActive { target.activate() }
+        let generation = sequenceGeneration
+        waitForFrontmost(target, attempts: 20) {
+            guard generation == sequenceGeneration, NSPasteboard.general.changeCount == change else { return }
+            sendCommandV()
+        }
         #endif
     }
 
@@ -181,7 +225,7 @@ enum PasteService {
         #if !MAS
         if Settings.shared.pasteDirectly, AXIsProcessTrusted(),
            let target = targetApp, !target.isTerminated {
-            target.activate()
+            if !target.isActive { target.activate() }
             pasteNext(of: steps[...], into: target, monitor: monitor, generation: sequenceGeneration)
             return
         }
@@ -192,7 +236,7 @@ enum PasteService {
         monitor.suppressUntilChangeCount = copy(steps)
         guard let target = targetApp, !target.isTerminated else { return }
         #if MAS
-        target.activate()
+        if !target.isActive { target.activate() }
         #else
         if Settings.shared.pasteDirectly { AppController.shared.noteBlockedDirectPaste() }
         #endif
@@ -207,7 +251,9 @@ enum PasteService {
               let step = steps.first else { return }
         let rest = steps.dropFirst()
         let previousChange = NSPasteboard.general.changeCount
-        let change = copy(step)
+        let copied = copy(step)
+        let change = copied == previousChange
+            ? copied : bridgedForTerminal(copied, target: app, monitor: monitor)
         monitor.suppressUntilChangeCount = change
         // A step that wrote nothing (its image file is gone) must not send
         // Command-V: the previous clip is still on the pasteboard and would
@@ -220,7 +266,7 @@ enum PasteService {
         // moved to another app, the rest of the selection stays unpasted
         // instead of landing there.
         waitForFrontmost(app, attempts: 20) {
-            guard generation == sequenceGeneration else { return }
+            guard generation == sequenceGeneration, NSPasteboard.general.changeCount == change else { return }
             sendCommandV()
             guard !rest.isEmpty else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + sequenceInterval) {
@@ -234,7 +280,12 @@ enum PasteService {
                                          then paste: @escaping @MainActor () -> Void) {
         guard attempts > 0, !app.isTerminated else { return }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { paste() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                guard !app.isTerminated,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                      !(NSApp.keyWindow is BarPanel) else { return }
+                paste()
+            }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
