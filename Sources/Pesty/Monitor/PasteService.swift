@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 /// How a clip's content is written to the pasteboard when pasting.
 enum PasteFormat {
@@ -84,8 +85,12 @@ enum PasteService {
             break
         case .file:
             let urls = item.fileURLs.compactMap { URL(string: $0) }
-            if !urls.isEmpty { pasteboard.writeObjects(urls as [NSURL]) }
-            if let t = item.text { pasteboard.setString(t, forType: .string) }
+            if let imageItem = imageFileItem(for: urls) {
+                pasteboard.writeObjects([imageItem])
+            } else {
+                if !urls.isEmpty { pasteboard.writeObjects(urls as [NSURL]) }
+                if let t = item.text { pasteboard.setString(t, forType: .string) }
+            }
         case .color:
             if let hex = item.colorHex, let c = NSColor(hex: hex) {
                 pasteboard.writeObjects([c])
@@ -118,12 +123,36 @@ enum PasteService {
         return pasteboard.changeCount
     }
 
+    /// A copied image file (a Snapzy screenshot, an image copied in Finder)
+    /// arrives as a file URL with the image data beside it, and Pesty files
+    /// it as a file clip. Writing back only the URL and the file name leaves
+    /// apps that read image data, such as Claude Code (`the clipboard as
+    /// «class PNGf»`), with nothing to paste. So one existing image file goes
+    /// back out as one item with the URL, PNG and TIFF data, and its full
+    /// path as text, which terminals paste as a path to the image.
+    static func imageFileItem(for urls: [URL]) -> NSPasteboardItem? {
+        guard urls.count == 1, let url = urls.first, url.isFileURL,
+              let type = UTType(filenameExtension: url.pathExtension),
+              type.conforms(to: .image),
+              let data = try? Data(contentsOf: url),
+              let rep = NSBitmapImageRep(data: data) else { return nil }
+        let png = type.conforms(to: .png) ? data : rep.representation(using: .png, properties: [:])
+        let pbItem = NSPasteboardItem()
+        pbItem.setString(url.absoluteString, forType: .fileURL)
+        if let png { pbItem.setData(png, forType: .png) }
+        if let tiff = rep.tiffRepresentation { pbItem.setData(tiff, forType: .tiff) }
+        pbItem.setString(url.path, forType: .string)
+        return pbItem
+    }
+
     private static func writers(for item: ClipItem) -> [NSPasteboardWriting] {
         switch item.type {
         case .image:
             return ClipboardStore.shared.loadImage(for: item).map { [$0] } ?? []
         case .file:
-            return item.fileURLs.compactMap { URL(string: $0) as NSURL? }
+            let urls = item.fileURLs.compactMap { URL(string: $0) }
+            if let imageItem = imageFileItem(for: urls) { return [imageItem] }
+            return urls.map { $0 as NSURL }
         case .richText:
             if let rtf = item.rtfData,
                let rich = NSAttributedString(rtf: rtf, documentAttributes: nil) {
